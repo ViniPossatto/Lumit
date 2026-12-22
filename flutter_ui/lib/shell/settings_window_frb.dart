@@ -868,7 +868,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               controller: _searchController(),
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              hint: l10n.searchSettings,
+              hint: _page == SettingsPage.shortcuts
+                  ? l10n.searchShortcuts
+                  : l10n.searchSettings,
             ),
           ),
         ),
