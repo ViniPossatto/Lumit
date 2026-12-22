@@ -115,5 +115,8 @@ O que ficou combinado sobre eles:
 - #1105 e #1110 mexem no mesmo parágrafo do manual (`use/settings.mdx`). O segundo a entrar precisa de ajuste.
 - #1106 mexe nas mesmas linhas da Timeline e #1109 nas colunas. Pode haver conflito pequeno com esta funcionalidade.
 - Esta branch sai da `nightly` pura, então o app compilado dela não tem as mudanças desses PRs.
+- `feature/mac-quality-of-life`, também só no fork, junta todos esses PRs. Serve para compilar um app de teste com tudo. Nunca
+  vira PR. Para testar esta funcionalidade junto com o resto, trazer os commits de código para ela com `git cherry-pick`.
+  Ela muda o Rust, então pede um `cargo build -p lumit_bridge` novo ao entrar e ao sair dela.
 
 Depois desta funcionalidade, a próxima da lista é investigar a issue #1011 (efeitos que não fazem nada).
