@@ -3571,7 +3571,19 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         (l10n.keymapDrag, _dragRows(t, km)),
       ]);
     }
-    final groups = km.visibleGroups;
+    final byBoard = _boardKeys.isNotEmpty && km.query.trim().isEmpty;
+    final chords = byBoard ? km.chordsOn(_boardKeys) : null;
+    final groups = [
+      for (final group in km.visibleGroups)
+        (
+          label: group.label,
+          bindings: [
+            for (final b in group.bindings)
+              if (chords == null || chords.containsKey((b.context, b.action)))
+                b,
+          ],
+        ),
+    ].where((g) => g.bindings.isNotEmpty);
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -3593,7 +3605,14 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         settingsSection(t, l10n.settingsGroupKeymap,
             _keymapFiles(t, km).whereType<Widget>().toList()),
         settingsSection(
-            t, l10n.keymapKeyboard, [KeymapKeyboard(keymap: km)]),
+            t, l10n.keymapKeyboard, [
+          KeymapKeyboard(
+            keymap: km,
+            chosen: _boardKeys,
+            onKey: (key) => setState(
+                () => _boardKeys = boardKeysAfter(_boardKeys, key)),
+          ),
+        ]),
       ],
       // The clash warning. Present only when there is one, because a banner
       // that is always there is a banner nobody reads.
@@ -3654,6 +3673,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     key: ValueKey('keymap-chord-${binding.context.name}-'
                         '${binding.action}'),
                     binding: binding,
+                    chord: chords?[(binding.context, binding.action)] ??
+                        binding.chord,
                     keymap: km,
                     onChanged: () {
                       if (mounted) setState(() {});
@@ -3663,10 +3684,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               ),
             ),
         ]),
-      if (_wheelRows(t, km) case final rows when rows.isNotEmpty)
-        settingsSection(t, l10n.keymapWheel, rows),
-      if (_dragRows(t, km) case final rows when rows.isNotEmpty)
-        settingsSection(t, l10n.keymapDrag, rows),
+      if (!byBoard) ...[
+        if (_wheelRows(t, km) case final rows when rows.isNotEmpty)
+          settingsSection(t, l10n.keymapWheel, rows),
+        if (_dragRows(t, km) case final rows when rows.isNotEmpty)
+          settingsSection(t, l10n.keymapDrag, rows),
+      ],
     ];
   }
 
@@ -3949,6 +3972,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// One controller for the search box, kept across rebuilds so typing does
   /// not reset the cursor, and released with the window.
   TextEditingController? _search;
+  Set<String> _boardKeys = const {};
   late final TextEditingController _shortcutSearch = TextEditingController()
     ..addListener(() {
       _keymapState()?.query = _shortcutSearch.text;
@@ -4650,12 +4674,14 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 /// not draw would be a key that works with nothing on screen to say so.
 class _ChordCell extends StatefulWidget {
   final BridgeKeyBinding binding;
+  final String chord;
   final KeymapState keymap;
   final VoidCallback onChanged;
 
   const _ChordCell({
     super.key,
     required this.binding,
+    required this.chord,
     required this.keymap,
     required this.onChanged,
   });
@@ -4750,7 +4776,7 @@ class _ChordCellState extends State<_ChordCell> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final chord = widget.binding.chord;
+    final chord = widget.chord;
     final label = _listening
         ? l10n.keymapPressAShortcut
         : chord.isEmpty
