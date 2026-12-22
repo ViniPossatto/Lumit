@@ -39113,5 +39113,9 @@
   "fxDistanceMm": "Distance (mm)",
   "@fxDistanceMm": {
     "description": "Effect controls — a slider on Lens dirt, in millimetres: how far in front of the lens the dirty glass sits. 0 is the front glass, 50 to 150 a filter in a matte box. Further away, the dirt is sharper."
+  },
+  "propertyMenuEmpty": "Nothing to show",
+  "@propertyMenuEmpty": {
+    "description": "The floating menu that opens while a Timeline reveal key such as P or S is held, when the selected layer has no such property. Keep it short."
   }
 }
