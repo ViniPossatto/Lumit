@@ -18514,10 +18514,6 @@
   "@searchSettings": {
     "description": "Placeholder in the search box in the Settings window's title strip; it finds settings by name on every page and lists them under their page names."
   },
-  "searchShortcuts": "Search by command or key",
-  "@searchShortcuts": {
-    "description": "Placeholder in the Settings window's search box while the Shortcuts page is open; it finds shortcuts by the command's name or by the keys, such as Ctrl+Z."
-  },
   "settingsAccent": "Accent",
   "@settingsAccent": {
     "description": "Settings window, Appearance: the name of the row of accent-colour swatches. Also the label over the accent swatches in the Portfolio window's Look tab."

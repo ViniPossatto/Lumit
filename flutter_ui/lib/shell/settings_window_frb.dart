@@ -868,9 +868,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               controller: _searchController(),
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              hint: _page == SettingsPage.shortcuts
-                  ? l10n.searchShortcuts
-                  : l10n.searchSettings,
+              hint: l10n.searchSettings,
             ),
           ),
         ),
@@ -1125,7 +1123,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         bottom: _gutterEnds,
         width: _gutterThickness + scrollbarSwell,
         child: GestureDetector(
-          supportedDevices: dragDevices,
           behavior: HitTestBehavior.translucent,
           onVerticalDragUpdate: _dragGutter,
         ),
