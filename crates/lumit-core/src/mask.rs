@@ -1,3 +1,4 @@
+pub mod colour;
 pub(crate) mod scan;
 
 use std::borrow::Cow;
@@ -200,6 +201,8 @@ pub struct Mask {
         skip_serializing_if = "is_static_zero"
     )]
     pub expansion: Property,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<[u8; 3]>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -271,6 +274,7 @@ impl Mask {
             feather: Property::zero(),
             vertex_feather: Vec::new(),
             expansion: Property::zero(),
+            colour: None,
             extra: serde_json::Map::new(),
         }
     }
