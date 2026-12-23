@@ -1,0 +1,224 @@
+// ignore_for_file: all
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:uuid/uuid.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/theme/theme.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
+import 'package:lumit_flutter/widgets/key_hold.dart';
+
+import 'frb_test_support.dart';
+
+final out = Platform.environment['SHOT_OUT']!;
+final root = GlobalKey();
+
+void main() {
+  setUpAll(() async {
+    await initEngineForTests();
+    for (final (family, files) in [
+      ('Hanken Grotesk', ['HankenGrotesk-Regular', 'HankenGrotesk-Medium']),
+      ('Paper Mono', ['PaperMono-Regular', 'PaperMono-Medium']),
+      ('Inter', ['Inter-Regular', 'Inter-Medium']),
+    ]) {
+      final loader = FontLoader(family);
+      for (final f in files) {
+        loader.addFont(File('assets/fonts/$f.otf')
+            .readAsBytes()
+            .then((b) => ByteData.sublistView(b)));
+      }
+      await loader.load();
+    }
+  });
+
+  for (final shape in [ThemeShape.studio, ThemeShape.lantern]) {
+    testWidgets('shots ${shape.name}', (t) async {
+      const size = Size(1280, 420);
+      t.view.physicalSize = size * 2;
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      for (var i = 0; i < 5; i++) {
+        comp.addSolidLayer();
+      }
+      p.uiState.setSelectedComp(comp);
+      p.uiState.model.refresh();
+      await t.pumpWidget(RepaintBoundary(
+        key: root,
+        child: hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          size: size,
+          shape: shape,
+          animationLevel: AnimationLevel.all,
+          child: ColoredBox(
+            color: LumitTheme.forScheme(LumitColorScheme.dark, shape).surface1,
+            child: const TimelinePanelFrb(),
+          ),
+        ),
+      ));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      BridgeMask mask(String name) => BridgeMask(
+            id: const Uuid().v4obj(), name: name,
+            vertices: const [
+              BridgeVertex(x: 0, y: 0, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0),
+              BridgeVertex(x: 100, y: 0, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0),
+              BridgeVertex(x: 100, y: 80, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0),
+            ],
+            closed: true, inverted: false,
+            opacity: const BridgeScalar.static_(100), mode: BridgeMaskMode.add,
+            feather: const BridgeScalar.static_(0), vertexFeather: const [],
+            expansion: const BridgeScalar.static_(0), pathKeys: const []);
+      Future<void> shoot(String name) => t.runAsync(() async {
+            final image = await (root.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary)
+                .toImage(pixelRatio: 2);
+            final png = await image.toByteData(format: ui.ImageByteFormat.png);
+            File('$out/$name-${shape.name}.png')
+              ..parent.createSync(recursive: true)
+              ..writeAsBytesSync(png!.buffer.asUint8List());
+          });
+      Future<void> hold(LogicalKeyboardKey key) async {
+        await t.sendKeyDownEvent(key);
+        await t.pump(KeyHold.wait);
+        await t.sendKeyUpEvent(key);
+        await t.pump(const Duration(seconds: 1));
+      }
+      final ls = [for (final e in p.uiState.model.layers) e.layer];
+      final [a, b, c, locked, out_] = ls;
+      double v(BridgeScalar s) => (s as BridgeScalar_Static).field0;
+      BridgeScalar st(double x) => BridgeScalar.static_(x);
+      void pos(LayerReference l, double x) => l.setTransform(prop: BridgeTransformProp.positionX, value: st(x));
+      double px(LayerReference l) => v(l.getTransform().positionX);
+      pos(a, 100); pos(b, 200); pos(c, 300); pos(locked, 400); pos(out_, 500);
+      b.setTransforms(props: [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY], values: [st(50), st(25)]);
+      b.setTransform(prop: BridgeTransformProp.opacity, value: st(20));
+      locked.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      for (final l in [a, b, c]) { l.addMask(mask: mask('Mask 1')); l.addEffect(name: 'blur'); }
+      c.addEffect(name: 'fill');
+      p.uiState.model.refresh();
+      void undo() { p.state.project!.undo(); p.uiState.model.refresh(); }
+      p.uiState.setSelection([locked, a, b, c]);
+      await t.pump();
+      Finder rows() => find.byWidgetPredicate((w) => w.key is ValueKey<String> &&
+          (w.key as ValueKey<String>).value.startsWith('property-menu-') &&
+          (w.key as ValueKey<String>).value != 'property-menu-count');
+      Finder wells() => find.descendant(of: rows(), matching: find.byType(DragValueField));
+      Future<void> type(Finder well, String s) async {
+        await t.tap(well);
+        await t.pump(const Duration(seconds: 1));
+        await t.enterText(find.descendant(of: rows(), matching: find.byType(EditableText)), s);
+        await t.testTextInput.receiveAction(TextInputAction.done);
+        await t.pump(const Duration(seconds: 1));
+      }
+      await hold(LogicalKeyboardKey.keyP);
+      expect(find.text('4 layers selected'), findsOneWidget);
+      await shoot('many-p');
+      final g = await t.startGesture(t.getCenter(wells().first));
+      for (var i = 0; i < 8; i++) { await g.moveBy(const Offset(10, 0)); await t.pump(const Duration(milliseconds: 40)); }
+      final live = p.uiState.liveTransforms.value;
+      print('live ${live.map((k, x) => MapEntry(k.toString().substring(0, 4), v(x.positionX)))}');
+      expect(live.length, 3);
+      expect(px(b), 200);
+      final d = v(live[a.internallayerId]!.positionX) - 100;
+      expect(v(live[b.internallayerId]!.positionX), closeTo(200 + d, 1e-6));
+      await g.up();
+      await t.pump(const Duration(seconds: 1));
+      expect(d, greaterThan(20));
+      expect([px(a), px(b), px(c), px(locked), px(out_)].map((x) => x.round()), [100 + d, 200 + d, 300 + d, 400, 500].map((x) => x.round()));
+      undo();
+      expect([px(a), px(b), px(c)], [100, 200, 300]);
+      await t.pump();
+      await type(wells().first, '640');
+      expect([px(a), px(b), px(c), px(locked), px(out_)], [640, 640, 640, 400, 500]);
+      undo();
+      expect([px(a), px(b), px(c)], [100, 200, 300]);
+      await t.pump();
+      Offset stop() => t.getRect(rows().first).centerLeft + const Offset(17, 0);
+      List<BridgeKeyframe> keys(LayerReference l) => (l.getTransform().positionX as BridgeScalar_Keyframed).field0;
+      await t.tapAt(stop());
+      await t.pump(const Duration(seconds: 1));
+      expect([for (final l in [a, b, c]) keys(l).single.value], [100, 200, 300]);
+      expect(px(locked), 400);
+      p.uiState.playheadFrame.value = 30;
+      await t.pump(const Duration(seconds: 1));
+      final g2 = await t.startGesture(t.getCenter(wells().first));
+      for (var i = 0; i < 8; i++) { await g2.moveBy(const Offset(10, 0)); await t.pump(const Duration(milliseconds: 40)); }
+      await g2.up();
+      await t.pump(const Duration(seconds: 1));
+      final by = keys(a)[1].value - 100;
+      expect(by, greaterThan(20));
+      expect([for (final l in [a, b, c]) keys(l)[1].value.round()], [100 + by, 200 + by, 300 + by].map((x) => x.round()));
+      undo();
+      expect([for (final l in [a, b, c]) keys(l).length], [1, 1, 1]);
+      p.uiState.playheadFrame.value = 60;
+      await t.pump(const Duration(seconds: 1));
+      final dia = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('kf-toggle-'));
+      Finder diamond() => find.descendant(of: rows(), matching: dia);
+      await t.tap(diamond().first);
+      await t.pump(const Duration(seconds: 1));
+      expect([for (final l in [a, b, c]) keys(l).length], [2, 2, 2]);
+      await t.tap(diamond().first);
+      await t.pump(const Duration(seconds: 1));
+      expect([for (final l in [a, b, c]) keys(l).length], [1, 1, 1]);
+      await t.tapAt(stop());
+      await t.pump(const Duration(seconds: 1));
+      expect([px(a), px(b), px(c)], [100, 200, 300]);
+
+      await hold(LogicalKeyboardKey.keyS);
+      await hold(LogicalKeyboardKey.keyP);
+      double sx(LayerReference l) => v(l.getTransform().scaleX);
+      double sy(LayerReference l) => v(l.getTransform().scaleY);
+      await type(wells().first, '80');
+      expect([sx(a), sy(a), sx(b), sy(b)], [80, 80, 80, 40]);
+      undo();
+      expect([sx(a), sy(a), sx(b), sy(b)], [100, 100, 50, 25]);
+      await hold(LogicalKeyboardKey.keyT);
+      await hold(LogicalKeyboardKey.keyS);
+      await t.drag(wells().first, const Offset(-200, 0), kind: PointerDeviceKind.mouse);
+      await t.pump(const Duration(seconds: 1));
+      print('opacity ${[for (final l in [a, b, c]) v(l.getTransform().opacity)]}');
+      expect(v(b.getTransform().opacity), 0);
+      await hold(LogicalKeyboardKey.keyT);
+
+      await hold(LogicalKeyboardKey.keyM);
+      await t.tapAt(stop() + const Offset(0, 0));
+      await t.pump(const Duration(seconds: 1));
+      print('mask keys ${[for (final l in [a, b, c]) l.getMasks().single.pathKeys.length]}');
+      await shoot('many-m');
+      for (final l in [a, b, c]) {
+        final fx = l.getEffects();
+        final info = fx.first.getInfo();
+        final row = info.values.firstWhere((x) => x.value is BridgeEffectValue_Float);
+        fx.first.setValue(id: row.id, value: BridgeEffectValue.float(BridgeScalar.keyframed([
+          BridgeKeyframe(time: comp.timeOfFrame(frame: 60), value: l == a ? 10 : 30, interpIn: const BridgeSideInterp.linear(), interpOut: const BridgeSideInterp.linear())])));
+        l.setEffects(effects: fx);
+      }
+      p.uiState.model.refresh();
+      await t.pump();
+      await hold(LogicalKeyboardKey.keyM);
+      await hold(LogicalKeyboardKey.keyE);
+      await shoot('many-e');
+      String fxv(LayerReference l) => l.getEffects().first.getInfo().values.map((x) => x.value).whereType<BridgeEffectValue_Float>().map((x) => x.field0).whereType<BridgeScalar_Keyframed>().map((s) => s.field0.map((k) => k.value).toList()).toString();
+      await t.drag(wells().first, const Offset(60, 0), kind: PointerDeviceKind.mouse);
+      await t.pump(const Duration(seconds: 1));
+      print('fx drag ${[a, b, c].map(fxv).toList()}');
+      await type(wells().first, '7');
+      print('fx type ${[a, b, c].map(fxv).toList()}');
+      expect([a, b, c].map(fxv).toSet().length, 1);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 2));
+    });
+  }
+}

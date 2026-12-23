@@ -1,0 +1,134 @@
+// ignore_for_file: all
+
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/graph_maths.dart';
+import 'package:lumit_flutter/panels/graph_panel.dart';
+import 'package:lumit_flutter/panels/project_panel_frb.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
+import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
+import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/src/rust/api/state.dart';
+import 'package:lumit_flutter/state/animated_mask_paths.dart';
+import 'package:lumit_flutter/state/comp_time.dart';
+import 'package:lumit_flutter/state/dock.dart' show Panel;
+import 'package:lumit_flutter/state/dropper.dart';
+import 'package:lumit_flutter/state/tools.dart';
+import 'package:lumit_flutter/state/viewer_view.dart';
+import 'package:uuid/uuid.dart';
+
+import 'frb_test_support.dart';
+
+
+import 'package:flutter/gestures.dart';
+import 'package:lumit_flutter/widgets/key_hold.dart';
+import 'package:flutter/services.dart';
+import 'package:lumit_flutter/widgets/controls.dart' hide Digits;
+
+/// Tap a widget near its left end rather than at its centre. A Timeline
+/// fold-out row spans the whole outline, which is wider than the panels these
+/// tests mount, so `tap` — which aims at the centre — lands off screen.
+Future<void> tapNearLeft(WidgetTester tester, Finder finder) =>
+    tester.tapAt(tester.getTopLeft(finder) + const Offset(5, 8));
+
+class CountingHandler extends BaseHandler {
+  final Map<String, int> calls = {};
+  bool counting = false;
+
+  bool _armed = false;
+
+  void _tick(String name) {
+    if (name.endsWith('stage_arm')) _armed = true;
+    final key = _armed && !name.contains('_stage_') ? 'staged:$name' : name;
+    if (name.endsWith('stage_disarm')) _armed = false;
+    if (counting) calls[key] = (calls[key] ?? 0) + 1;
+  }
+
+  int get staged => calls.entries
+      .where((e) => e.key.startsWith('staged:') || e.key.contains('_stage_'))
+      .fold(0, (a, e) => a + e.value);
+
+  int get total => calls.values.fold(0, (a, b) => a + b);
+
+  void reset() => calls.clear();
+
+  String ranking() {
+    final entries = calls.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return entries.map((e) => '${e.value}x ${e.key}').join('\n');
+  }
+
+  @override
+  Future<S> executeNormal<S, E extends Object>(NormalTask<S, E> task) {
+    _tick(task.constMeta.debugName);
+    return super.executeNormal(task);
+  }
+
+  @override
+  S executeSync<S, E extends Object, WireSyncType>(
+      SyncTask<S, E, WireSyncType> task) {
+    _tick(task.constMeta.debugName);
+    return super.executeSync(task);
+  }
+}
+void main() {
+  final counter = CountingHandler();
+
+  // Through the shared start-up, which also keeps a run away from this
+  // machine's own settings file.
+  setUpAll(() => initEngineForTests(handler: counter));
+
+
+  for (final n in [1, 10, 50]) {
+    testWidgets('perf $n', (t) async {
+      t.view.physicalSize = const Size(1280, 900); t.view.devicePixelRatio = 1; addTearDown(t.view.reset);
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'S');
+      for (var i = 0; i < n; i++) { comp.addSolidLayer(); }
+      p.uiState.setSelectedComp(comp); p.uiState.model.refresh();
+      await t.pumpWidget(hostPanel(state: p.state, uiState: p.uiState, size: const Size(1280, 900), child: const TimelinePanelFrb()));
+      await t.pump(const Duration(seconds: 1));
+      final ls = [for (final e in p.uiState.model.layers) e.layer];
+      p.uiState.setSelection(ls);
+      await t.pump(const Duration(seconds: 1));
+      Future<void> run(LogicalKeyboardKey key, String tag) async {
+        await t.sendKeyDownEvent(key);
+        counter.reset(); counter.counting = true;
+        var w = Stopwatch()..start();
+        await t.pump(KeyHold.wait);
+        print('$n $tag OPEN ${w.elapsedMicroseconds / 1000} ms ${counter.total} calls ${counter.total < 1 ? '' : counter.ranking().split('\n').take(4).join(' | ')}');
+        await t.sendKeyUpEvent(key);
+        await t.pump(const Duration(seconds: 1));
+        final well = find.descendant(of: find.byType(FloatSurface), matching: find.byType(DragValueField)).first;
+        final g = await t.startGesture(t.getCenter(well), kind: PointerDeviceKind.mouse);
+        await g.moveBy(const Offset(30, 0)); await t.pump(const Duration(milliseconds: 40));
+        await g.moveBy(const Offset(5, 0)); await t.pump(const Duration(milliseconds: 40));
+        counter.reset(); w = Stopwatch()..start();
+        var move = 0;
+        for (var i = 0; i < 20; i++) { final x = w.elapsedMicroseconds; await g.moveBy(const Offset(3, 0)); move += w.elapsedMicroseconds - x; await t.pump(const Duration(milliseconds: 40)); }
+        print('$n $tag TICK ${w.elapsedMicroseconds / 20000} ms (event ${move / 20000}) ${counter.total / 20} calls\n${counter.ranking().split('\n').take(6).join('\n')}');
+        counter.reset(); w = Stopwatch()..start();
+        await g.up();
+        print('$n $tag UP ${w.elapsedMicroseconds / 1000} ms'); 
+        await t.pump(const Duration(seconds: 1));
+        counter.counting = false;
+        await t.sendKeyEvent(LogicalKeyboardKey.escape); await t.pump(const Duration(seconds: 1));
+      }
+      await run(LogicalKeyboardKey.keyT, 'warm');
+      await run(LogicalKeyboardKey.keyP, 'pos');
+      for (final l in ls) { l.setTransforms(props: [BridgeTransformProp.positionX, BridgeTransformProp.positionY], values: [for (final v in [1.0, 2.0]) BridgeScalar.keyframed([for (var f = 0; f < 60; f += 10) BridgeKeyframe(time: comp.timeOfFrame(frame: f), value: v * f, interpIn: const BridgeSideInterp.linear(), interpOut: const BridgeSideInterp.linear())])]); }
+      p.uiState.model.refresh(); await t.pump(const Duration(seconds: 1));
+      await run(LogicalKeyboardKey.keyP, 'keyed');
+      await t.pumpWidget(const SizedBox()); await t.pump(const Duration(seconds: 2));
+    });
+  }
+}
