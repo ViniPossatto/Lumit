@@ -1,7 +1,40 @@
 # Continuar em outro computador
 
 Esta branch guarda o plano e as instruções do menu flutuante de propriedades. Ela existe só no fork.
-**O código ainda não começou.** O que fazer está em [PLANO.md](PLANO.md).
+O plano está em [PLANO.md](PLANO.md): as sete etapas estão feitas e o PR está aberto.
+
+## Onde paramos (23/12/2026)
+
+**PR:** https://github.com/luminalmvm/Lumit/pull/1113, para a `nightly`, pronto para revisão, com os oito prints.
+
+**Correções vão na `feature/hold-for-properties`**, que é a branch do PR. A `wip/hold-for-properties` guarda esta pasta e
+os commits antigos, sobre uma `nightly` mais velha. Não corrigir código nela nem juntar uma na outra.
+
+```
+git fetch origin
+git switch feature/hold-for-properties
+gh pr checks 1113 -R luminalmvm/Lumit
+```
+
+O que falta:
+
+1. Ver os testes do GitHub. Quando paramos, 5 tinham passado, 9 estavam rodando e nenhum tinha falhado.
+2. Se algum falhar, ler o log (`gh run view --job <número> --log-failed -R luminalmvm/Lumit`) e ver se a mesma falha aparece
+   em outros PRs da `nightly` com o mesmo erro. No #1107 ao #1110 falhava "dependency hygiene"; no nosso passou.
+3. Responder à revisão. O usuário aprova antes de qualquer envio.
+
+Além do plano, o PR ganhou uma mini timeline no topo do menu (`FxTimeStrip`, em `panels/fx_key_strip.dart`). Ela cobre só o
+tempo da layer, marca as chaves das linhas mostradas e move o playhead.
+
+Limites conhecidos, já ditos ao usuário:
+
+- Com várias layers, só Transform, efeitos, estilos, máscaras e Volume mudam em todas. O resto e as expressões mudam a primeira.
+- Position digitada dá o mesmo número a todas, mesmo com parents diferentes.
+- O overlay da NVIDIA (`Alt+Z`) faz as teclas de propriedade pararem. Causa desconhecida. Ler o `Alt` direto do Windows em
+  `chordText` não resolveu e foi desfeito. O usuário decidiu deixar assim.
+
+Testes descartáveis do menu em `handoff/testes/`: copiar para `flutter_ui/test/frb/` sem o `.txt`, definir `SHOT_OUT` com uma
+pasta para as imagens (sem isso eles falham) e apagar depois. `tmp_perf_test.dart` mede o arraste e a abertura.
 
 ## O que não vai para o Lumit
 
@@ -11,6 +44,7 @@ Esta branch guarda o plano e as instruções do menu flutuante de propriedades. 
 - `handoff/PLANO.md`: o plano
 - `handoff/run_tests.py`: roda os testes escolhidos, quatro por vez
 - `handoff/tmp_shots_test.dart.txt`: modelo de teste descartável que tira imagens
+- `handoff/testes/`: os testes descartáveis do menu
 
 Também ficam fora: testes descartáveis (`flutter_ui/test/frb/tmp_*_test.dart`), imagens e qualquer arquivo gerado que
 mude sozinho, como `flutter_ui/macos/Podfile.lock`.
