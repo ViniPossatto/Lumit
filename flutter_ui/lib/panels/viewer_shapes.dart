@@ -76,6 +76,17 @@ BridgeVertex shapeCorner(double x, double y) => BridgeVertex(
 ///
 /// The Pen is not here: it does not drag out a shape, it builds one point by
 /// point (see [PathDraft]).
+((double, double), (double, double)) shapeCorners(
+    (double, double) from, (double, double) to,
+    {required bool even}) {
+  if (!even) return (from, to);
+  final half = math.max((to.$1 - from.$1).abs(), (to.$2 - from.$2).abs());
+  return (
+    (from.$1 - half, from.$2 - half),
+    (from.$1 + half, from.$2 + half),
+  );
+}
+
 List<BridgeVertex> shapePath({
   required ToolMode tool,
   required (double, double) from,
