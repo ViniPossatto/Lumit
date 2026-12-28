@@ -153,6 +153,8 @@ class _ExportQueueState extends State<ExportQueueBody> {
   /// Start, and after Stop after this one.
   bool _goesOn = false;
 
+  Set<int> _older = const {};
+
   List<BridgeRemoteJob> _jobs = const [];
   List<BridgeComputer> _computers = const [];
 
@@ -212,6 +214,14 @@ class _ExportQueueState extends State<ExportQueueBody> {
         };
       }
     } catch (_) {
+    }
+    try {
+      _older = items.any((item) =>
+              item.state is BridgeExportQueueState_Waiting && item.job.isEmpty)
+          ? {...?context.read<LumitState>().project?.exportOlderEdits()}
+          : const {};
+    } catch (_) {
+      _older = const {};
     }
     try {
       _goesOn = exportQueueGoesOn();
@@ -970,6 +980,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
             ConstrainedBox(
               constraints:const BoxConstraints(maxWidth:112),
               child: _statusFace(t,item)),
+            if (_older.contains(item.id)) _olderMark(t, item),
           ]),
           const SizedBox(height:4),
           Row(children:[
@@ -1035,6 +1046,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                 SizedBox(
                     width: 260,
                     child: _statusFace(t, item)),
+                if (_older.contains(item.id)) _olderMark(t, item),
                 const SizedBox(width: 8),
                 IgnorePointer(
                   ignoring: lit <= 0 && item.state is! BridgeExportQueueState_Running,
@@ -1362,6 +1374,24 @@ class _ExportQueueState extends State<ExportQueueBody> {
   /// How one item is getting on. A running one is a bar with how far it has
   /// got and how long it has left, its encoder on hover. An error is longer
   /// than the column, so a failed item shows all of it on hover.
+  Widget _olderMark(LumitTheme t, BridgeExportQueueItem item) => LumitTooltip(
+        message: l10n.exportRefreshEdit,
+        child: HouseButton(
+          key: ValueKey<String>('export-queue-refresh-${item.id}'),
+          small: true,
+          frameless: true,
+          padding: const EdgeInsets.all(4),
+          onPressed: () {
+            _takeEdit(item);
+            _refresh();
+          },
+          child: glyph.LumitIcon(LumitIcons.checkForUpdates,
+              size: dialogCloseGlyph,
+              colour: t.warning,
+              semanticLabel: l10n.exportRefreshEdit),
+        ),
+      );
+
   Widget _statusFace(LumitTheme t, BridgeExportQueueItem item) {
     final key = ValueKey<String>('export-queue-status-${item.id}');
     if (_doing(item.job) case final job?
@@ -1422,13 +1452,14 @@ class _ExportQueueState extends State<ExportQueueBody> {
       );
     }
     final failed = item.state is BridgeExportQueueState_Failed;
+    final older = _older.contains(item.id);
     final text = Text(
       widget.docked && item.state is BridgeExportQueueState_Done
           ? l10n.exportQueueDone
           : failed && widget.docked && (item.state as BridgeExportQueueState_Failed).error != 'cancelled'
-          ? l10n.exportQueueFailed : _status(item),
+          ? l10n.exportQueueFailed : older ? l10n.exportQueueOlder : _status(item),
       key: key,
-      style: dialogMono(t).copyWith(color: failed ? t.warning : t.textMuted),
+      style: dialogMono(t).copyWith(color: failed || older ? t.warning : t.textMuted),
       overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.right,
     );

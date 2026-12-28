@@ -19,6 +19,7 @@ mod media_ref;
 mod parameters;
 pub mod parent_placement;
 mod places;
+mod same_export;
 mod seed;
 mod speed;
 mod switches;

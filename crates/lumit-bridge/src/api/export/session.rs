@@ -1,4 +1,4 @@
-use crate::api::{composition::CompositionReference, BridgeError};
+use crate::api::{composition::CompositionReference, project::ProjectReference, BridgeError};
 use flutter_rust_bridge::frb;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +23,19 @@ pub struct BridgeExportActivity {
     pub previous: u64,
     pub revision: u32,
     pub mixing: bool,
+}
+
+impl ProjectReference {
+    #[frb(sync)]
+    pub fn export_older_edits(&self) -> Result<Vec<u32>, BridgeError> {
+        let project = self.state()?;
+        let document = project
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .store
+            .snapshot();
+        Ok(crate::export::driving::snapshots::older_edits(&document))
+    }
 }
 
 impl CompositionReference {

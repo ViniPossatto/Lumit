@@ -82,8 +82,12 @@ void main() {
     addTearDown(() => exportQueueRemove(id: id));
     exportQueuePause(id: id, paused: true);
     expect(other.updateExportSnapshot(id: id), isFalse);
+    other.addSolidLayer();
+    expect(project.exportOlderEdits(), isEmpty);
     comp.addSolidLayer();
+    expect(project.exportOlderEdits(), [id]);
     expect(comp.updateExportSnapshot(id: id), isTrue);
+    expect(project.exportOlderEdits(), isEmpty);
     final job = exportQueueList().singleWhere((item) => item.id == id);
     expect(job.comp, comp.internalid);
     expect(job.held, isTrue);

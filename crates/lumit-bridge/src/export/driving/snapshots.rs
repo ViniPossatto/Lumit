@@ -1,4 +1,6 @@
 use super::*;
+use lumit_core::model::Document;
+use std::sync::Weak;
 
 pub(crate) fn has_edits(
     id: u32,
@@ -8,6 +10,46 @@ pub(crate) fn has_edits(
     let guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     guard.queue.iter().any(|item| item.id == id && item.comp == comp &&
         matches!(&item.source,Source::Document(before) if !std::sync::Arc::ptr_eq(before,doc)))
+}
+
+type Compared = (u32, Weak<Document>, Weak<Document>, bool);
+
+static COMPARED: Mutex<Vec<Compared>> = Mutex::new(Vec::new());
+
+pub(crate) fn older_edits(doc: &Arc<Document>) -> Vec<u32> {
+    let waiting: Vec<_> = {
+        let guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+        (guard.queue.iter())
+            .filter(|item| matches!(item.state, ItemState::Waiting))
+            .filter(|item| item.group.is_none() && item.version.is_empty())
+            .filter_map(|item| match &item.source {
+                Source::Document(queued) if queued.id == doc.id => {
+                    Some((item.id, item.comp, queued.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let mut compared = COMPARED.lock().unwrap_or_else(|p| p.into_inner());
+    let now = Arc::downgrade(doc);
+    *compared = (waiting.into_iter())
+        .map(|(id, comp, queued)| {
+            let was = Arc::downgrade(&queued);
+            let known = (compared.iter())
+                .find(|(i, q, d, _)| *i == id && q.ptr_eq(&was) && d.ptr_eq(&now))
+                .map(|(.., older)| *older);
+            let older = known.unwrap_or_else(|| {
+                !Arc::ptr_eq(&queued, doc)
+                    && doc.comp(comp).is_some()
+                    && !queued.exports_like(doc, comp)
+            });
+            (id, was, now.clone(), older)
+        })
+        .collect();
+    (compared.iter())
+        .filter(|(.., older)| *older)
+        .map(|(id, ..)| *id)
+        .collect()
 }
 
 pub(crate) fn update_snapshot(

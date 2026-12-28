@@ -19460,6 +19460,10 @@
   "@exportQueueWaiting": {
     "description": "Export queue window: an item’s state before it starts."
   },
+  "exportQueueOlder": "Older edit",
+  "@exportQueueOlder": {
+    "description": "Export queue: replaces Waiting on an item queued before the latest changes to its composition."
+  },
   "exportQueuePreparing": "Preparing…",
   "@exportQueuePreparing": {
     "description": "Export queue window: a row's state once it has started and before its first frame is written."

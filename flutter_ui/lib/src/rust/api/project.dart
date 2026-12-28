@@ -612,6 +612,11 @@ class ProjectReference {
         that: this,
       );
 
+  Uint32List exportOlderEdits() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceExportOlderEdits(
+        that: this,
+      );
+
   /// Run command `command` with `args`, JSON text, on this project for the
   /// extension called `extension`, as one undo step named after it.
   /// Saving, exporting, undo and redo are refused, and importing unless
