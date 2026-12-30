@@ -82,8 +82,8 @@ impl Encoder {
                 )?;
 
                 let mut dst = AVFrame::new();
-                dst.set_width(track.width);
-                dst.set_height(track.height);
+                dst.set_width(src.width);
+                dst.set_height(src.height);
                 dst.set_format(*encode_pix_fmt);
                 dst.alloc_buffer()
                     .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
@@ -187,9 +187,19 @@ impl Encoder {
             track.ctx.send_frame(None)?;
             drain_packets(&mut track.ctx, output, track.stream_index, true)?;
         }
+        let failed = |e| MediaError::Ffmpeg(format!("finishing the file: {e}"));
+        if let Some(path) = &self.indexed_last {
+            let frames = self.video.as_ref().map_or(0, |v| v.next_pts.max(0) as u64);
+            let sounds = 1 + self.more_audio.len() as u64;
+            super::front::room_for_index(path, frames * (1 + 2 * sounds)).map_err(failed)?;
+        }
+        self.closed = true;
         self.output
             .write_trailer()
             .map_err(at("finishing the file"))?;
+        if let Some(path) = &self.indexed_last {
+            super::front::index_first(path).map_err(failed)?;
+        }
         Ok(())
     }
 }

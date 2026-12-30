@@ -36,6 +36,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/dock_widget.dart' show DockOffTopLine, DockPaneHandle;
 import '../shell/model_settings_dialog.dart' show showDroppedModelSettingsFrb;
+import '../shell/run_script_frb.dart' show runDroppedScripts;
 import '../shell/welcome_frb.dart' show EmptyStageFrb;
 import 'media_waveform.dart';
 import '../src/rust/api/template/media_library.dart' show scrubSource;
@@ -62,6 +63,7 @@ import 'viewer_compare.dart';
 import 'viewer_export.dart';
 import 'viewer_view_cube.dart' show ViewLookTag;
 import 'viewer_deck.dart';
+import 'viewer_item_drop.dart';
 import 'viewer_menus.dart';
 import 'viewer_rulers.dart' show viewerRulerBand;
 import 'viewer_picture.dart'
@@ -401,6 +403,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// is that the place is kept. Held here rather than in an implicitly animated
   /// widget because the two things being animated — the magnification and the
   /// pan — have to move together or the anchor point drifts mid-flight.
+  final _dropBoxes = ItemDropBoxes();
   late final AnimationController _zoomMotion;
 
   @override
@@ -426,6 +429,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// be "fit", which is a rule rather than a number, and a lerp needs both ends.
   double? _zoomFrom;
   Offset _panFrom = Offset.zero;
+  (double?, Offset)? _beforeDrag;
 
   /// How a zoom flies under the shell's shape and motion setting, read in
   /// [build] because that is where the theme scope is in reach.
@@ -481,6 +485,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     _unbind();
     _changes?.cancel();
     _zoomMotion.dispose();
+    _dropBoxes.dispose();
     _snapshot?.dispose();
     _snapshotViews.remove(widget.view.engineId);
     super.dispose();
@@ -739,14 +744,26 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // The magnification menu is a jump to a named place, so it flies there
     // like every other zoom — from whatever is on screen, which is
     // what the measured rectangle in the layout builder knows.
-    void goToNamedZoom(double? z) =>
-        _goToZoom(z, Offset.zero, from: _shownScale);
+    void goToNamedZoom(double? z) {
+      _beforeDrag = null;
+      _goToZoom(z, Offset.zero, from: _shownScale);
+    }
     final viewport = ui.isViewport(widget.view.engineId);
     _menus
       ..comp = comp
       ..viewId = widget.view.engineId
       ..zoom = _zoom
       ..onZoom = goToNamedZoom
+      ..onZoomLive = ((z) {
+        _beforeDrag ??= (_zoom, _pan);
+        _goToZoom(z, Offset.zero, from: _shownScale, fly: false);
+      })
+      ..onZoomBack = (() {
+        if (_beforeDrag case (final zoom, final pan)?) {
+          _goToZoom(zoom, pan, from: _shownScale, fly: false);
+        }
+        _beforeDrag = null;
+      })
       ..channel = _channel
       ..onChannel = ((c) {
         setState(() => _channel = c);
@@ -863,25 +880,47 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             );
 
         final exporting = ui.workspace.activePreset == WorkspacePreset.export;
-        final live = DragTarget<Object>(
-          onWillAcceptWithDetails: (details) =>
-              details.data is FootageDragData ||
-              details.data is CompDragData ||
-              details.data is SolidDragData,
+        final space = ShapeSpace.ofComp(
+          fitted: fitted,
+          compSize: Size(size.width.toDouble(), size.height.toDouble()),
+        );
+        Offset? within(Offset global) {
+          final box = context.findRenderObject();
+          return box is! RenderBox || canvas != null
+              ? null
+              : box.globalToLocal(global);
+        }
+
+        final files = ui.workspace.activePreset != WorkspacePreset.cut &&
+            context.read<LumitState>()
+                    .compositionKinds[comp.internalid.toString()]?.nodeGraph !=
+                true;
+        bool takes(Object data) =>
+            data is FootageDragData ||
+            data is CompDragData ||
+            data is SolidDragData ||
+            files && data is LibraryDragData;
+        final live = TimelineDropTarget(
+          files: files,
+          onWillAcceptWithDetails: (details) => takes(details.data),
+          onMove: (details) {
+            if (files && takes(details.data)) {
+              _dropBoxes.show(comp, details.data, within(details.offset));
+            }
+          },
+          onLeave: (_) => _dropBoxes.clear(),
           onAcceptWithDetails: (details) {
-            final box = context.findRenderObject();
-            final at = box is! RenderBox || canvas != null
-                ? null
-                : ShapeSpace.ofComp(
-                    fitted: fitted,
-                    compSize:
-                        Size(size.width.toDouble(), size.height.toDouble()),
-                  ).ofScreen(box.globalToLocal(details.offset));
-            _dropOnPicture(ui, comp, details.data, at);
+            _dropBoxes.clear();
+            final at = within(details.offset);
+            _dropOnPicture(ui, comp, details.data,
+                at == null ? null : space.ofScreen(at));
           },
           builder: (context, candidates, rejects) => DropZone(
           lit: candidates.isNotEmpty,
           quiet: true,
+          child: CustomPaint(
+          foregroundPainter: ItemDropOutline(
+              _dropBoxes, space, ThemeScope.of(context).theme.m.drop),
           child: Listener(
           // The middle button pans, like in other software, except where it
           // moves the camera: in a 3D viewport, and with Alt in a 3D scene.
@@ -985,7 +1024,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             menus: _menus,
           ),
           ),
-        )),
+        ))),
         );
         if (!exporting) return live;
         return ExportViewer(ui: ui, comp: comp, fitted: fitted, child: live);
@@ -1180,16 +1219,31 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     return Rect.fromCenter(center: c, width: cw * s, height: ch * s);
   }
 
-  void _dropOnPicture(LumitUiState ui, CompositionReference comp, Object? data,
-      (double, double)? at) {
-    final items = droppedProjectItems(data);
-    if (items == null) return;
-    final placed = placeItems(context.read<LumitState>(), ui, comp, items,
-        row: 0, position: at, sourceDrags: timelineSources(data));
-    if (placed.isEmpty) return;
-    ui.model.refresh();
-    ui.selectPlacedLayers(placed);
-    showDroppedModelSettingsFrb(context, placed);
+  Future<void> _dropOnPicture(LumitUiState ui, CompositionReference comp,
+      Object? data, (double, double)? at) async {
+    final app = context.read<LumitState>();
+    bool insert(List<ItemReference> items) {
+      final placed = placeItems(app, ui, comp, items,
+          row: 0, position: at, sourceDrags: timelineSources(data));
+      if (placed.isEmpty) return false;
+      ui.model.refresh();
+      ui.selectPlacedLayers(placed);
+      showDroppedModelSettingsFrb(context, placed);
+      return true;
+    }
+
+    if (data is! TimelineFiles) {
+      final items = droppedProjectItems(data);
+      if (items != null) insert(items);
+      return;
+    }
+    ui.frontView(widget.view.id);
+    await data.place(
+        context,
+        comp,
+        (files) => insert(files.map(ItemReference.footage).toList()),
+        (items) => insert(items));
+    if (mounted) await runDroppedScripts(context, data.paths);
   }
 
   /// Where the picture sits in the panel, at the current magnification.
@@ -1742,6 +1796,7 @@ class _SourceBarState extends State<SourceBar>
     final ui = _ui;
     final listen = view.library?.source.previewAudioFrom ?? ui?.footageOf(view)?.previewAudioFrom;
     if (ui == null || facts.fpsNum <= 0) return;
+    ui.stopAudioPreview?.call();
     if (ui.playing.value) ui.stopPlayback();
     final frames = LumitUiState.framesOf(facts);
     if (view.sourceFrame >= frames - 1) ui.seekFootageView(view, 0);

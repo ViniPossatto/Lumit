@@ -368,6 +368,51 @@ fn effects_that_read_a_placed_videos_file_find_it() {
 }
 
 #[test]
+fn particles_and_channels_on_a_clip_are_edited_there() {
+    let Some(p) = placed() else { return };
+    p.layer
+        .set_switch(crate::api::layer::BridgeLayerSwitch::ThreeD, true)
+        .expect("in 3D");
+    let effect = p.clip_effect("particulate");
+    let wires = p.layer.get_particle_wires(effect, 5, Vec::new());
+    let wires = wires.expect("read").expect("handles");
+    let free = |h: &&crate::api::particle_wires::BridgeParticleHandle| !h.rows.is_empty();
+    let grip = wires.handles.iter().find(free).expect("a handle");
+    let to: Vec<f64> = grip.at.iter().map(|v| v + 40.0).collect();
+    let dragged = p
+        .layer
+        .drag_particle_handle(effect, 5, grip.id, to, Vec::new());
+    let dragged = dragged.expect("dragged").expect("moved");
+    assert!(!dragged.values.is_empty());
+    assert_ne!(dragged.wires, wires);
+
+    let file = lumit_media::index::tests_support::multichannel_exr(p._dir.path());
+    let passes = p
+        .project
+        .import_footage(file.to_string_lossy().into_owned())
+        .expect("imported");
+    let mut clips = p.clips();
+    clips[0].source = ClipSource::Footage(passes.id());
+    p.set_clips(clips);
+    let named = |p: &Placed| {
+        let clips = p.clips();
+        let worn = clips[0].effects.last().expect("worn");
+        let list = &worn.extra[lumit_core::fx::effects::extract_channels::EXTRA_KEY];
+        list["channels"].as_array().map_or(0, Vec::len)
+    };
+    let effect = p.clip_effect("extract_channels");
+    assert_eq!(named(&p), 6);
+    let mut clips = p.clips();
+    let worn = clips[0].effects.last_mut().expect("worn");
+    let key = lumit_core::fx::effects::extract_channels::EXTRA_KEY;
+    worn.extra
+        .insert(key.into(), serde_json::json!({ "channels": [] }));
+    p.set_clips(clips);
+    fire_effect_action(p.layer.clone(), effect, "reload".into(), None).expect("reloaded");
+    assert_eq!(named(&p), 6);
+}
+
+#[test]
 fn project_from_camera_takes_a_placed_video_as_its_picture() {
     let Some(p) = placed() else { return };
     let model = p.comp.add_solid_layer(None).expect("above");
@@ -570,7 +615,7 @@ fn layer_settings_change_a_row_of_one_solid() {
         other => panic!("{other:?}"),
     };
     p.layer
-        .set_solid_settings(orange("Row", 1.0, 64), false)
+        .set_solid_settings(orange("Row", 1.0, 64), false, None)
         .expect("its own solid");
     let made = own(&p);
     assert_ne!(made, solid);
@@ -580,10 +625,49 @@ fn layer_settings_change_a_row_of_one_solid() {
     assert_eq!(other.solid_layer_count().expect("counted"), 1);
 
     p.layer
-        .set_solid_settings(orange("Row", 0.2, 80), false)
+        .set_solid_settings(orange("Row", 0.2, 80), false, None)
         .expect("edited where it is");
     assert_eq!(own(&p), made);
     assert_eq!(made.definition().expect("made").width, 80);
+}
+
+#[test]
+fn a_shared_solid_stays_put_when_one_layer_or_one_clip_changes() {
+    let Some(p) = placed() else { return };
+    let (other, solid) = p.solid();
+    let shared = solid.definition().expect("a solid");
+    p.cut_in_two();
+    p.replace(ItemReference::Solid(solid.clone()));
+    let (clips, kind) = (p.clips(), other.item().expect("a layer").kind);
+    let settled = p.doc();
+
+    let was = BridgeSolidDef::read(&shared);
+    let recoloured = BridgeSolidDef {
+        colour: orange("", 1.0, 1).colour,
+        ..was.clone()
+    };
+    let resized = BridgeSolidDef { width: 64, ..was };
+    for next in [recoloured, resized] {
+        p.layer
+            .set_solid_settings(next.clone(), false, Some(clips[0].id))
+            .expect("the clip's own solid");
+        let now = p.clips();
+        assert_ne!(now[0].source, clips[0].source);
+        assert_eq!(now[1], clips[1]);
+        assert_eq!(other.item().expect("a layer").kind, kind);
+        assert_eq!(solid.definition().expect("shared"), shared);
+        p.project.undo().expect("undone");
+        assert_eq!(*p.doc(), *settled);
+
+        other
+            .set_solid_settings(next, false, None)
+            .expect("the layer's own solid");
+        assert_ne!(other.item().expect("a layer").kind, kind);
+        assert_eq!(p.clips(), clips);
+        assert_eq!(solid.definition().expect("shared"), shared);
+        p.project.undo().expect("undone");
+        assert_eq!(*p.doc(), *settled);
+    }
 }
 
 #[test]
@@ -857,7 +941,9 @@ fn a_solid_as_big_as_the_composition_stays_centred_when_one_row_resizes_it() {
         height: settings.height,
         ..orange("Half", 1.0, settings.width / 2)
     };
-    p.layer.set_solid_settings(halved, false).expect("its own");
+    p.layer
+        .set_solid_settings(halved, false, None)
+        .expect("its own");
     let held = p.clips()[0].placement.clone().expect("a placement");
     let half = (canvas.0 / 2.0, canvas.1);
     let centred = PicturePlacement::new(half, canvas, Sizing::Original);

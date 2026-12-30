@@ -58,6 +58,12 @@ class _TileQueue {
   }
 }
 
+@visibleForTesting
+void forgetUnfinishedAssetPictures() {
+  _TileQueue.running = 0;
+  _TileQueue.tasks.clear();
+}
+
 Future<ui.Image?> _pixels(BridgeRenderedFrame? f) async {
   if (f == null || f.width == 0 || f.height == 0) return null;
   final result = Completer<ui.Image>();
@@ -162,21 +168,24 @@ class _AssetTile extends StatefulWidget {
       this.range,
       this.onRange,
       this.selected = false,
+      this.playable = false,
       this.favourite = false,
       this.onStar,
       this.onPosition,
       this.missing = false,
       this.version = 0,
+      this.twirl,
       this.onFacts});
   final _View view;
   final Widget title;
+  final Widget? twirl;
   final String icon, detail;
   final Color? tint;
   final ProjectCells? cells;
   final _Source source;
   final BridgeMediaInfo? info;
   final _Kind type;
-  final bool favourite, missing, selected;
+  final bool favourite, missing, selected, playable;
   final int version;
   final double duration;
 
@@ -194,7 +203,15 @@ class _AssetTile extends StatefulWidget {
   State<_AssetTile> createState() => _AssetTileState();
 }
 
-class _AssetTileState extends State<_AssetTile> {
+class _AssetTileState extends State<_AssetTile>
+    with SingleTickerProviderStateMixin {
+  Ticker? _ticker;
+  LumitUiState? _owner;
+  bool _sound = false, _heard = false, _focused = false;
+  bool get _playing => _owner != null;
+  double? _pointer;
+  int _generation = 0;
+  final _scrubKey = Object();
   ui.Image? poster, sheet, live;
   final film = <int, ui.Image?>{};
   final _old = <int>{};
@@ -222,7 +239,10 @@ class _AssetTileState extends State<_AssetTile> {
   @override
   void didUpdateWidget(_AssetTile old) {
     super.didUpdateWidget(old);
+    if (old.playable && !widget.playable) _stop();
     if (old.version != widget.version) {
+      _stop();
+      _generation++;
       _old.addAll(film.keys);
       _TileQueue.add(this, load);
     }
@@ -236,10 +256,13 @@ class _AssetTileState extends State<_AssetTile> {
 
   @override
   void dispose() {
+    _stop(dispose: true);
+    _ticker?.dispose();
     timer?.cancel();
     _escape.dispose();
     _TileQueue.tasks.remove(this);
     _TileQueue.tasks.remove(_filmKey);
+    _TileQueue.tasks.remove(_scrubKey);
     for (final image in film.values) {
       image?.dispose();
     }
@@ -323,10 +346,67 @@ class _AssetTileState extends State<_AssetTile> {
     _TileQueue.add(_filmKey, _fill);
   }
 
+  void _toggle() {
+    if (_playing) return _stop();
+    final info = facts;
+    final footage = source.footage;
+    if (info == null || footage == null) return;
+    final ui = context.read<LumitUiState>();
+    ui.stopAudioPreview?.call();
+    if (ui.playing.value) ui.stopPlayback();
+    if (ui.sourcePlaying.value) ui.sourceStop?.call();
+    _sound = _heard = false;
+    if (info.audioCodec != null) {
+      try {
+        _sound = footage.previewAudio(arrival: ui.streamsArrival);
+      } catch (_) {}
+    }
+    if (audio && !_sound) return;
+    _owner = ui;
+    ui.stopAudioPreview = _stop;
+    _generation++;
+    seek(null);
+    (_ticker ??= createTicker(_tick)).start();
+    seek(0);
+  }
+
+  void _stop({bool dispose = false}) {
+    final ui = _owner;
+    if (ui == null) return;
+    _owner = null;
+    ui.stopAudioPreview = null;
+    _ticker?.stop();
+    if (_sound) audioStop();
+    _generation++;
+    if (!dispose) {
+      seek(null);
+      if (_pointer != null) seek(_pointer);
+    }
+  }
+
+  void _tick(Duration elapsed) {
+    final info = facts;
+    if (info == null) return _stop();
+    var seconds = elapsed.inMicroseconds / 1e6;
+    if (_sound) {
+      final clock = audioClock();
+      if (!clock.playing) {
+        if (_heard || elapsed > const Duration(seconds: 20)) _stop();
+        return;
+      }
+      _heard = true;
+      seconds = clock.seconds;
+    }
+    if (seconds >= _seconds(info)) return _stop();
+    final rate = audio ? 30 : info.fpsNum / info.fpsDen;
+    final next = (seconds * rate).floor().clamp(0, count - 1);
+    if (next != frame) seek(next / math.max(1, count - 1));
+  }
+
   void seek(double? position) {
     final f =
         position == null || count < 2 ? null : (position * (count - 1)).round();
-    if (!audio && position != null && f != null) {
+    if (!_playing && !audio && position != null && f != null) {
       widget.onPosition?.call(f);
     }
     if (f == frame && (position == null) == (location == null)) return;
@@ -339,13 +419,14 @@ class _AssetTileState extends State<_AssetTile> {
       live = null;
       return;
     }
-    if (!audio && !reading) _TileQueue.add(this, scrub);
+    if (!audio && !reading) _TileQueue.add(_scrubKey, scrub);
   }
 
   Future<void> scrub() async {
     if (!mounted || frame == null || reading) return;
     reading = true;
     final requested = frame!;
+    final generation = _generation;
     try {
       if (source.package) {
         if (sheet == null) {
@@ -358,8 +439,9 @@ class _AssetTileState extends State<_AssetTile> {
           setState(() => sheet = img);
         }
       } else {
-        final img = await source.frame(requested);
-        if (!mounted || frame == null) {
+        final img =
+            await source.frame(requested, edge: widget.playable ? 256 : 448);
+        if (!mounted || generation != _generation || frame == null) {
           img?.dispose();
           return;
         }
@@ -369,8 +451,11 @@ class _AssetTileState extends State<_AssetTile> {
     } catch (_) {
     } finally {
       reading = false;
-      if (mounted && !source.package && frame != null && frame != requested) {
-        _TileQueue.add(this, scrub);
+      if (mounted &&
+          !source.package &&
+          frame != null &&
+          (frame != requested || generation != _generation)) {
+        _TileQueue.add(_scrubKey, scrub);
       }
     }
   }
@@ -463,11 +548,14 @@ class _AssetTileState extends State<_AssetTile> {
           },
           onHover: (e) {
             timer?.cancel();
-            if (width > 0) seek((e.localPosition.dx / width).clamp(0, 1));
+            if (width <= 0) return;
+            _pointer = (e.localPosition.dx / width).clamp(0, 1);
+            if (!_playing) seek(_pointer);
           },
           onExit: (_) {
             timer?.cancel();
-            seek(null);
+            _pointer = null;
+            if (!_playing) seek(null);
           },
           child: _marker(
               axis,
@@ -505,6 +593,38 @@ class _AssetTileState extends State<_AssetTile> {
                           RegionShade(axis: axis, region: range),
                           RegionHandles(axis: axis, region: range),
                         ],
+                        if (widget.playable &&
+                            facts != null &&
+                            !missing &&
+                            seconds > 0 &&
+                            (audio || count > 1 && facts!.fpsDen > 0))
+                          Positioned(
+                              left: 4,
+                              bottom: 4,
+                              child: Focus(
+                                  canRequestFocus: false,
+                                  onFocusChange: (value) {
+                                    if (mounted) {
+                                      setState(() => _focused = value);
+                                    }
+                                  },
+                                  child: Opacity(
+                                      opacity:
+                                          hover || _playing || _focused ? 1 : 0,
+                                      child: _backed(
+                                          t,
+                                          _button(
+                                              t,
+                                              _playing
+                                                  ? l10n.projectPreviewStop
+                                                  : l10n.sourcePlay,
+                                              _playing
+                                                  ? LumitIcons.stop
+                                                  : LumitIcons.play,
+                                              (_) => _toggle(),
+                                              key: const ValueKey(
+                                                  'project-preview-play')),
+                                          pad: 2)))),
                         if (star)
                           PositionedDirectional(
                               top: 4,
@@ -730,6 +850,7 @@ class _AssetTileState extends State<_AssetTile> {
         builder: (context, box) => Padding(
             padding: const EdgeInsets.symmetric(horizontal: projectRowPadding),
             child: Row(children: [
+              if (widget.twirl case final twirl?) twirl,
               _icon(t),
               const SizedBox(width: projectRowGap),
               Expanded(child: widget.title),
@@ -744,7 +865,7 @@ class _AssetTileState extends State<_AssetTile> {
                 cell(56, fps == null ? null : '$fps ${l10n.unitFps}'),
               ],
               const SizedBox(width: projectRowGap),
-              if (box.maxWidth >= 180)
+              if (box.maxWidth >= (widget.twirl == null ? 180 : 260))
                 SizedBox(
                     width: 40,
                     child: seconds > 0 && !missing
@@ -853,7 +974,9 @@ class _FilmPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final under = at == null ? -1 : (at! * size.width / cell).floor();
+    final under = at == null
+        ? -1
+        : (at! * size.width / cell).floor().clamp(0, cells.length - 1);
     for (final (i, frame) in cells.indexed) {
       final box = Rect.fromLTWH(i * cell, 0, cell, size.height);
       if (sheet case final sheet?) {
@@ -884,6 +1007,7 @@ class _FilmPainter extends CustomPainter {
 class _FolderTile extends StatefulWidget {
   final _View view;
   final Widget title;
+  final Widget? twirl;
   final int? count;
   final Color? tint;
   final bool connected;
@@ -900,6 +1024,7 @@ class _FolderTile extends StatefulWidget {
       required this.pictures,
       required this.stamp,
       this.connected = false,
+      this.twirl,
       this.count,
       this.tint,
       this.selected = false,
@@ -961,6 +1086,7 @@ class _FolderTileState extends State<_FolderTile> {
   }
 
   Widget _name(LumitTheme t) => Row(children: [
+        if (widget.twirl case final twirl?) twirl,
         if (widget.view != _View.pictures || images.isNotEmpty) ...[
           glyph.LumitIcon(LumitIcons.folder,
               size: projectRowIconSize, colour: widget.tint ?? t.textMuted),
@@ -1086,7 +1212,10 @@ class _AudioSkimState extends State<_AudioSkim> {
       onHover: (e) {
         final owner = context.read<LumitUiState>();
         final width = context.size?.width ?? 0;
-        if (width <= 0 || owner.playing.value || owner.sourcePlaying.value) {
+        if (width <= 0 ||
+            owner.playing.value ||
+            owner.sourcePlaying.value ||
+            owner.stopAudioPreview != null) {
           _stop();
           return;
         }

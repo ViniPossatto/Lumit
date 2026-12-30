@@ -62,13 +62,12 @@ import 'artwork_target.dart';
 import 'cut_kinds.dart';
 import 'template_place.dart' show placeTemplateInCut, graphEffectDrop, applyGraphDrop, unpackDrop, UnpackPreview, decomposeInPlace;
 import 'unpack_preview.dart';
-import 'retime_commands.dart' show askToFreezeClips, canRetime, canRetimeClip,
-    enableClipRetime, freezeAtPlayhead, setRetime,
-    RetimeClip, retimeClips, setClipsSpeed;
+import 'retime_commands.dart' show askForSpeed, askToFreeze, askToStretchClips,
+    canRetime, canRetimeClip, enableClipRetime, setRetime, showClipSpeed,
+    showLayerSpeed, resetClips, retimeClips, RetimeClip;
 import 'clip_curve_clock.dart' show ClipCurve;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
 import '../shell/number_dialog_frb.dart' show askNumberFrb;
-import '../shell/stretch_dialog_frb.dart';
 import '../state/comp_model.dart';
 import '../state/comp_time.dart';
 import '../state/effect_target.dart' show ClipEffects;
@@ -136,8 +135,7 @@ import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
     show envelopeStretchedOnto, keysOf, rationalSeconds;
 import 'insert_footage.dart' show CutPlaced, cutPlaceFootage;
-import 'layer_fold_frb.dart' show asOneUndoStep, clipFoldPrefix,
-    retimePath, timeOfSubframe, laneKeyFrame;
+import 'layer_fold_frb.dart' show asOneUndoStep, timeOfSubframe, laneKeyFrame;
 import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'speed_envelope.dart';
@@ -3434,6 +3432,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           },
           duplicateAction: null,
           extra: [
+            if (_micTarget(track))
+              _row(close, 'ctl-head-record', _microphone.recording && _microphone.layer == layer
+                  ? l10n.cutMicStop : l10n.cutMicRecord,
+                  () => _toggleMicrophone(ui, comp, track),
+                  enabled: !_microphone.busy && (_microphone.recording
+                      ? _microphone.layer == layer : !s.locked)),
             ...soundHeadRows(
               close: () => close(null),
               envelopeShown: (kind) => _bandShown(track, kind),
@@ -3489,12 +3493,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       position: global,
       width: 230,
       rows: (close) => [
-        if (ui != null && comp != null && _micTarget(track))
-          _row(close, 'ctl-head-record', _microphone.recording && _microphone.layer == layer
-              ? l10n.cutMicStop : l10n.cutMicRecord,
-              () => _toggleMicrophone(ui, comp, track),
-              enabled: !_microphone.busy && (_microphone.recording
-                  ? _microphone.layer == layer : !s.locked)),
         if (own) ...[
           _row(close, 'ctl-head-rename', l10n.rename,
               () => _startRename(track),

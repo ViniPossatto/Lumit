@@ -31,6 +31,10 @@ import 'cut/transcript.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
 import 'export.dart';
+import 'export/check.dart';
+import 'export/files.dart';
+import 'export/forecast.dart';
+import 'export/opens.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_lut.dart';
@@ -53,10 +57,12 @@ import 'multicam.dart';
 import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
+import 'palettes.dart';
 import 'particle_design.dart';
 import 'place.dart';
 import 'planes.dart';
 import 'precomp_camera.dart';
+import 'project.dart';
 import 'project_item.dart';
 import 'remote.dart';
 import 'retime.dart';
@@ -904,7 +910,7 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceAddTextLayerAt(
               that: this, document: document, x: x, y: y);
 
-  /// Whether this composition names an addon this machine has not got, which
+  /// The addon this export needs and this machine has not got, by its id, which
   /// is the one refusal the export pre-flight makes that a person can act on.
   ///
   /// The dialogue asks after a refusal, to tell that one from the encoder's:
@@ -912,10 +918,9 @@ class CompositionReference {
   /// Asked of the document, not of the machine, because the machine's answer
   /// is a different question: a machine with no addons at all is the usual
   /// one, and it refuses nothing until a layer asks for a model (§6.3).
-  bool addonNeeded() =>
+  String? addonNeeded({required BridgeExportSpec spec}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceAddonNeeded(
-        that: this,
-      );
+          that: this, spec: spec);
 
   /// The **shape every animated mask is actually showing** at `frame`, so the
   /// Viewer can draw a keyed mask's wireframe where the picture has it rather
@@ -1167,6 +1172,17 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceClearLook(
           that: this, id: id, option: option);
 
+  Future<List<BridgeSwatch>> coloursInUse({required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceColoursInUse(
+              that: this, frame: frame);
+
+  Future<List<BridgeSwatch>> coloursOfFrame(
+          {required int frame, required int count, List<String>? colourView}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceColoursOfFrame(
+              that: this, frame: frame, count: count, colourView: colourView);
+
   int compositionUseCount() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCompositionUseCount(
         that: this,
@@ -1177,6 +1193,10 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCopyAttributes(
               that: this, targets: targets, frame: frame);
+
+  String copyLayers({required List<UuidValue> layers}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCopyLayers(
+          that: this, layers: layers);
 
   BridgeArtworkPlacement createArtwork(
           {required BridgeArtwork artwork, BridgeArtworkSpan? span}) =>
@@ -2106,6 +2126,16 @@ class CompositionReference {
         that: this,
       );
 
+  List<UuidValue> drawnModels() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceDrawnModels(
+        that: this,
+      );
+
+  Future<List<(double, double)>> dropSizes(
+          {required List<ItemReference> items, required List<String> paths}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceDropSizes(
+          that: this, items: items, paths: paths);
+
   /// **Duplicate**: a copy of this comp under a free name ("Scene copy"),
   /// filed beside it, keeping everything it holds: layers, node graph,
   /// positions, markers and work area.
@@ -2222,6 +2252,32 @@ class CompositionReference {
               hostClip: hostClip,
               frame: frame);
 
+  Future<BridgeExportFaults> exportFaults(
+          {required BridgeExportSpec spec,
+          required String path,
+          int? except}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportFaults(
+              that: this, spec: spec, path: path, except: except);
+
+  Future<BridgeExportForecast?> exportForecast(
+          {required BridgeExportSpec spec}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportForecast(
+              that: this, spec: spec);
+
+  BridgeExportForecast? exportForecastKnown({required BridgeExportSpec spec}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportForecastKnown(
+              that: this, spec: spec);
+
+  List<bool> exportFromOneRender(
+          {required BridgeExportSpec lead,
+          required List<BridgeExportSpec> others}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportFromOneRender(
+              that: this, lead: lead, others: others);
+
   /// Write one shot's grade to `path` as a `.cube` of `size` points a side
   /// (17, 33 or 65), read at comp `frame`, which is moved inside the shot.
   ///
@@ -2252,6 +2308,33 @@ class CompositionReference {
       .crateApiCompositionCompositionReferenceExportHasEdits(
           that: this, id: id);
 
+  bool exportIsDefault({required BridgeExportOpening opening}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportIsDefault(
+              that: this, opening: opening);
+
+  BridgeExportList? exportLast() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportLast(
+        that: this,
+      );
+
+  BridgeExportOpening? exportOpening() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportOpening(
+        that: this,
+      );
+
+  Future<void> exportRemember(
+          {required BridgeExportOpening opening, required bool asDefault}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportRemember(
+              that: this, opening: opening, asDefault: asDefault);
+
+  Future<bool> exportSeeThrough(
+          {required BridgeExportSpec spec, required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportSeeThrough(
+              that: this, spec: spec, frame: frame);
+
   /// Refuse a spec the chosen format cannot honour, in the dialogue's own
   /// words — empty when the spec is exportable.
   ///
@@ -2267,6 +2350,11 @@ class CompositionReference {
       .instance.api
       .crateApiCompositionCompositionReferenceExportSpecCheck(
           that: this, spec: spec);
+
+  Future<BridgeRenderedFrame?> exportStill(
+          {required int frame, required int maxEdge}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportStill(
+          that: this, frame: frame, maxEdge: maxEdge);
 
   /// Write the grade kept with the still at `still`, called `name`, to
   /// `path` as a `.cube`, as [`Self::export_grade_lut`] writes a shot's. Its
@@ -2285,6 +2373,12 @@ class CompositionReference {
               path: path,
               size: size,
               space: space);
+
+  String exportUntaken(
+          {required BridgeExportSpec spec, required String path}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportUntaken(
+              that: this, spec: spec, path: path);
 
   /// Slide each of the given layers by its own number of frames, as one
   /// batch: what releasing a Ctrl+Alt drag on a selection's bar commits,
@@ -2660,6 +2754,11 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceIsNodeGraph(
         that: this,
       );
+
+  Future<void> keepExportList({required BridgeExportList list}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceKeepExportList(
+              that: this, list: list);
 
   List<BridgeLayerEntry> layerOverview() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceLayerOverview(

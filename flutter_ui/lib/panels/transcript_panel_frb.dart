@@ -1315,6 +1315,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (transcript == null || run.to >= transcript.words.length) return;
     final words = transcript.words;
     final w = words[run.from];
+    _ui.stopAudioPreview?.call();
     if (play) {
       try {
         await item.auditionWords(
@@ -2123,6 +2124,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             await readScriptFile(path: path)
           );
         } catch (_) {
+          _app.postNotice(l10n.couldNotOpen(path), error: true);
           return null;
         }
       },

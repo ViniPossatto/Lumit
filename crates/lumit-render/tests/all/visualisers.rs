@@ -75,7 +75,12 @@ fn scene(text: &str, sound: Option<&PathBuf>, (w, h): (u32, u32)) -> (Arc<Docume
     let mut solid = base_layer("Solid".into(), LayerKind::Solid { def }, span, place);
     let wiring = lumit_core::preset::from_json(text).unwrap().wiring.unwrap();
     let mut set = lumit_core::preset::group_instantiated(&wiring, [0.0, 0.0]);
-    lumit_core::fx::particle_presets::fit(text, &mut set.effects, (w, h), (w, h));
+    lumit_core::fx::particle_presets::fit(
+        text,
+        &mut set.effects,
+        (w, h),
+        [f64::from(w), f64::from(h)],
+    );
     solid.effects = set.effects;
     solid.graph.nodes = set.nodes;
     solid.graph.edges = set.edges;

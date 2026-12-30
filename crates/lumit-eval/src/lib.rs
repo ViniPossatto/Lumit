@@ -362,6 +362,7 @@ fn feed_comp(
     let _on = lumit_core::expression::OnLayer::at(lumit_core::model::comp_context(doc, comp, t), t);
     let comp = &*lumit_core::expression::content::settled(doc, comp, t);
     h.update(b"comp/");
+    feed_drawn(h, comp);
     h.update(&ALGO_VERSION.to_le_bytes());
     h.update(&comp.width.to_le_bytes());
     h.update(&comp.height.to_le_bytes());
@@ -423,7 +424,8 @@ fn feed_comp(
     // nothing — presence is gated, never hashed, so trimming a bar without
     // crossing `t` changes no key, and soloing the only contributing layer
     // (same picture) keeps its cached frames valid.
-    let any_solo = lumit_core::model::any_picture_solo(comp);
+    let guided = (comp.layers.iter()).any(|l| l.switches.guide && l.switches.visible);
+    let any_solo = lumit_core::model::any_picture_solo(comp) && !guided;
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     for layer in &comp.layers {
         // An Audio layer is sound and nothing else, so it is skipped
@@ -449,6 +451,9 @@ fn feed_comp(
         }
         if matches!(layer.kind, LayerKind::Camera { .. }) {
             continue; // folded in through camera_pose above
+        }
+        if guided {
+            h.update(&[layer.switches.guide.into(), layer.switches.solo.into()]);
         }
         let lt = clocks.local_time(layer, t);
         // As the build draws it: a Sequence layer wearing its clip's effects
@@ -485,6 +490,14 @@ fn feed_comp(
         )?;
     }
     Some(())
+}
+
+pub(crate) fn feed_drawn(h: &mut blake3::Hasher, comp: &Composition) {
+    if let Some(rate) = comp.motion_blur.drawn {
+        h.update(b"drawn/");
+        h.update(&rate.num().to_le_bytes());
+        h.update(&rate.den().to_le_bytes());
+    }
 }
 
 pub(crate) fn feed_camera(

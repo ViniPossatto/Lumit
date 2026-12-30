@@ -402,6 +402,12 @@ impl FxEngine {
         let tile_mod = module(include_str!("../fx_tile.wgsl"), "fx-tile");
         let offset_mod = module(include_str!("../fx_offset.wgsl"), "fx-offset");
         let mirror_mod = module(include_str!("../fx_mirror.wgsl"), "fx-mirror");
+        let film_strip_mod = module(super::film_strip::FLAT, "fx-film-strip");
+        let film_sheet_mod = module(super::film_strip::LAID, "fx-film-sheet");
+        let film_strip_pack_mod = module(
+            include_str!("../fx_film_strip_pack.wgsl"),
+            "fx-film-strip-pack",
+        );
         let lens_distort_mod = module(include_str!("../fx_lensdistort.wgsl"), "fx-lens-distort");
         let corner_pin_mod = module(include_str!("../fx_cornerpin.wgsl"), "fx-corner-pin");
         let stabilise_mod = module(include_str!("../fx_stabilise.wgsl"), "fx-stabilise");
@@ -640,6 +646,13 @@ impl FxEngine {
         let tile = pipeline(&tile_mod, "fx-tile", "tile");
         let offset = pipeline(&offset_mod, "fx-offset", "offset");
         let mirror = pipeline(&mirror_mod, "fx-mirror", "mirror");
+        let film_strip = pipeline(&film_strip_mod, "fx-film-strip", "film_strip");
+        let film_sheet = pipeline(&film_sheet_mod, "fx-film-sheet", "film_sheet");
+        let film_strip_pack = pipeline(
+            &film_strip_pack_mod,
+            "fx-film-strip-pack",
+            "film_strip_pack",
+        );
         let lens_distort = pipeline(&lens_distort_mod, "fx-lens-distort", "lens_distort");
         let corner_pin = pipeline(&corner_pin_mod, "fx-corner-pin", "corner_pin");
         let stabilise = pipeline(&stabilise_mod, "fx-stabilise", "stabilise");
@@ -808,6 +821,9 @@ impl FxEngine {
             tile,
             offset,
             mirror,
+            film_strip,
+            film_sheet,
+            film_strip_pack,
             lens_distort,
             corner_pin,
             stabilise,

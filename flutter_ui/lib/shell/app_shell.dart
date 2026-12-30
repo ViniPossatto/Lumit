@@ -33,11 +33,12 @@ import 'package:lumit_flutter/shell/extension_install_frb.dart';
 import 'package:lumit_flutter/shell/look_fade.dart';
 import 'package:lumit_flutter/shell/style_import.dart';
 import '../state/export_session.dart';
+import '../state/preset_export.dart' show readExportSettings;
 import 'package:lumit_flutter/shell/fx_console_frb.dart'
     show lastKnownPointerPosition;
 import 'package:lumit_flutter/shell/library_window.dart' show showLibrary;
 import 'package:lumit_flutter/panels/retime_commands.dart' show holdHere, retimeTargets,
-    retimeClips, toggleClipRetime;
+    retimeClips, speedGraphRow, toggleClipRetime;
 import 'package:lumit_flutter/panels/template_place.dart'
     show installTemplateFiles;
 import 'package:lumit_flutter/panels/caption_layers.dart'
@@ -431,6 +432,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         final ui = context.read<LumitUiState>();
         ui.workspace.refreshFromDisk();
         ui.adoptSystemClipboard();
+        unawaited(readExportSettings());
       },
     );
     // The first-run questions, after the first frame so there is an
@@ -1043,6 +1045,13 @@ class _LumitAppViewState extends State<LumitAppView> {
         }
       case 'layer.retime.hold':
         holdHere(context, ui);
+      case 'layer.retime.speed':
+        final show = speedGraphRow(context, ui);
+        if (show == null) {
+          handled = false;
+        } else {
+          show();
+        }
       case 'layer.retime.ramp':
         final ramp = rampRow(context, ui);
         if (ramp == null) {
@@ -1337,6 +1346,12 @@ class _LumitAppViewState extends State<LumitAppView> {
           handled = false;
         } else {
           exportFrb(context);
+        }
+      case 'export.again':
+        if (comp == null) {
+          handled = false;
+        } else {
+          unawaited(exportAgain(context, comp));
         }
       case 'file.export.vector':
         if (comp == null) {
@@ -1693,6 +1708,7 @@ bool _pressedOnce(String action) =>
       'layer.retime.enable',
       'layer.retime.hold',
       'layer.retime.ramp',
+      'layer.retime.speed',
       'layer.unlock.all',
       'layer.centre',
       'layer.centre.anchor',

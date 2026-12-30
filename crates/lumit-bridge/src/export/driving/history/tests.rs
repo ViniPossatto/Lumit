@@ -34,6 +34,10 @@ fn item(id: u32, doc: &Arc<Document>, comp: Uuid, state: ItemState) -> Item {
         started: None,
         version: Vec::new(),
         group: None,
+        facts: Default::default(),
+        left: None,
+        tries: Default::default(),
+        fault: None,
     }
 }
 
@@ -90,7 +94,7 @@ fn snapshots(dir: &Path) -> usize {
 }
 
 #[test]
-fn a_saved_queue_comes_back_without_its_finished_or_broken_items() {
+fn a_saved_queue_comes_back_without_its_broken_items() {
     let dir = tempfile::tempdir().unwrap();
     let (doc, comp) = project();
     let (other, elsewhere) = project();
@@ -98,7 +102,7 @@ fn a_saved_queue_comes_back_without_its_finished_or_broken_items() {
         seconds: 1,
         bytes: 1,
     };
-    let run = run_with(vec![
+    let mut run = run_with(vec![
         item(1, &doc, comp, ItemState::Waiting),
         item(2, &doc, comp, ItemState::Running),
         item(3, &other, elsewhere, done),
@@ -106,6 +110,7 @@ fn a_saved_queue_comes_back_without_its_finished_or_broken_items() {
         item(5, &doc, comp, ItemState::Waiting),
         item(6, &doc, comp, ItemState::Waiting),
     ]);
+    run.queue[1].tries.folders = vec!["there/.lumit-export-1".into()];
     let mut first = store(dir.path());
     first.save(Queue::capture(&run)).unwrap();
     first.save(Queue::capture(&run)).unwrap();
@@ -114,18 +119,48 @@ fn a_saved_queue_comes_back_without_its_finished_or_broken_items() {
     let file = dir.path().join(QUEUE);
     let mut saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     let jobs = saved["jobs"].as_array_mut().unwrap();
-    assert_eq!(jobs.len(), 5);
+    assert_eq!(jobs.len(), 6);
+    assert_eq!(jobs[2]["document"], "");
     jobs[0]["spec"].as_object_mut().unwrap().remove("metadata");
-    jobs[3]["comp"] = Value::String(elsewhere.to_string());
-    jobs[4]["path"] = Value::Null;
+    jobs[0].as_object_mut().unwrap().remove("facts");
+    jobs[4]["comp"] = Value::String(elsewhere.to_string());
+    jobs[5]["path"] = Value::Null;
     std::fs::write(&file, saved.to_string()).unwrap();
 
     let mut back = run_with(Vec::new());
-    store(dir.path()).load().install(&mut back);
-    assert_eq!(names(&back), ["comp 1", "comp 2", "comp 4"]);
+    let (before, stopped) = store(dir.path()).load().install(&mut back);
+    assert_eq!(names(&back), ["comp 1", "comp 2", "comp 3", "comp 4"]);
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].folders, back.queue[1].tries.folders);
+    assert!(stopped.contains(Path::new("there")));
     assert!(!back.queue[0].paused);
     assert!(back.queue[1].paused && matches!(back.queue[1].state, ItemState::Waiting));
-    assert!(matches!(back.queue[2].state, ItemState::Failed(_)));
+    let finished = &back.queue[2];
+    assert!(matches!(finished.source, Source::Finished) && finished.facts.earlier);
+    let frames = if cfg!(feature = "media") { 30 } else { 0 };
+    assert_eq!((finished.facts.height, finished.facts.frames), (16, frames));
+    assert!(matches!(back.queue[3].state, ItemState::Failed(_)));
+}
+
+#[test]
+fn only_the_newest_finished_exports_are_kept() {
+    let (doc, comp) = project();
+    let done = ItemState::Done {
+        seconds: 1,
+        bytes: 1,
+    };
+    let mut queue: Vec<_> = (0..=FINISHED as u32)
+        .map(|id| item(id, &doc, comp, done.clone()))
+        .collect();
+    queue.insert(0, item(99, &doc, comp, ItemState::Waiting));
+    let kept = Queue::capture(&run_with(queue));
+    let names: Vec<_> = kept
+        .jobs
+        .iter()
+        .map(|(_, j)| j.comp_name.as_str())
+        .collect();
+    assert_eq!(names.len(), FINISHED + 1);
+    assert_eq!(names[..2], ["comp 99", "comp 1"]);
 }
 
 #[test]
@@ -146,4 +181,48 @@ fn an_unreadable_queue_is_set_aside_and_the_next_one_saved() {
     store.save(Queue::default()).unwrap();
     assert_eq!(snapshots(dir.path()), 0);
     assert_eq!(std::fs::read(backup).unwrap(), b"mine");
+}
+
+#[test]
+fn carrying_on_leaves_a_file_that_came_since_alone() {
+    use super::super::carry::aim;
+    let dir = tempfile::tempdir().unwrap();
+    let (doc, comp) = project();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let row = |id, name| Item {
+        out_path: at(name),
+        ..item(id, &doc, comp, ItemState::Waiting)
+    };
+    let mut run = run_with(vec![row(1, "shot.mp4"), row(2, "shot_2.mp4")]);
+    let mut name = |start: bool, carrying| {
+        if start {
+            run.queue[0].out_path = at("shot.mp4");
+        }
+        aim(&mut run, 0, carrying);
+        run.queue[0].out_path.clone()
+    };
+    assert_eq!(name(true, false), at("shot.mp4"));
+    std::fs::write(at("shot.mp4"), b"finished").unwrap();
+    assert_eq!(name(false, true), at("shot_3.mp4"));
+    assert_eq!(name(true, false), at("shot.mp4"));
+    assert_eq!(name(false, true), at("shot.mp4"));
+}
+
+#[test]
+fn a_kept_export_outlives_an_update_that_changes_nothing() {
+    let (doc, comp) = project();
+    let mut row = item(9_001, &doc, comp, ItemState::Waiting);
+    row.facts.missing = true;
+    super::super::slot().lock().unwrap().queue.push(row);
+    let row = || {
+        let run = super::super::slot().lock().unwrap();
+        let item = run.queue.iter().find(|item| item.id == 9_001).unwrap();
+        (item.facts.missing, item.out_path.clone())
+    };
+    let same = BridgeExportSpec::default();
+    super::super::queue_update(9_001, &same, "out_9001.mp4").unwrap();
+    assert!(row().0, "nothing was read again");
+    super::super::queue_update(9_001, &same, "other.mp4").unwrap();
+    assert_eq!(row(), (false, "other.mp4".into()));
+    super::super::queue_remove(9_001);
 }

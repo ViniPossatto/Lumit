@@ -42,6 +42,7 @@ impl Acquired {
             if owner == thread || cfg!(target_arch = "wasm32") {
                 return None;
             }
+            crate::api::export::forecast::step_aside();
             slot = RETURNED.wait(slot).unwrap_or_else(PoisonError::into_inner);
         }
         Some(Self(std::mem::replace(&mut *slot, Slot::Busy(thread))))
@@ -219,6 +220,27 @@ pub(crate) fn thumbnail(
         return None;
     }
     drawn(doc, comp, frame, scale).ok()
+}
+
+pub(crate) fn held_still(
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    max_edge: u32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let (width, height, rgba) = with_ready(|renderer| {
+        renderer.frame_key(doc, comp, frame, quality_for(1.0))?;
+        crate::framecache::best_frame(comp, frame, |key, quality| {
+            renderer.frame_key_presynced(doc, comp, frame, quality) == Some(key)
+        })
+    })
+    .flatten()?;
+    Some(crate::media::downscale_to_max_edge(
+        width, height, &rgba, max_edge,
+    ))
 }
 
 fn drawn(
@@ -401,7 +423,7 @@ fn still(
     landed.ok_or_else(|| "the frame is not back from the card yet".into())
 }
 
-/// Frame `frame` of `comp` at its own size, seen through the config's
+/// Frame `frame` of `comp` at `scale` of its size, seen through the config's
 /// `[display, view]` the way a Viewer showing it through them sees it, or
 /// through the built-in transform for `None`. Drawn by the thumbnail's
 /// renderer, which is put back to the built-in view after.
@@ -410,6 +432,7 @@ pub(crate) fn viewed_frame(
     comp: Uuid,
     frame: u64,
     view: Option<(String, String)>,
+    scale: f32,
 ) -> Option<(Vec<u8>, u32, u32)> {
     if cfg!(target_arch = "wasm32") {
         return None;
@@ -417,7 +440,7 @@ pub(crate) fn viewed_frame(
     with_ready(|renderer| {
         renderer.sync_colour(doc);
         renderer.set_colour_view(view);
-        let made = still(renderer, doc, comp, frame, 1.0).ok();
+        let made = still(renderer, doc, comp, frame, scale).ok();
         renderer.set_colour_view(None);
         made
     })
