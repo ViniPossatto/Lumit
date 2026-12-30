@@ -3059,6 +3059,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTextureNames dco_decode_bridge_texture_names(dynamic raw);
 
   @protected
+  BridgeTextureSlot dco_decode_bridge_texture_slot(dynamic raw);
+
+  @protected
   BridgeTierBudget dco_decode_bridge_tier_budget(dynamic raw);
 
   @protected
@@ -8005,6 +8008,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextureNames sse_decode_bridge_texture_names(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeTextureSlot sse_decode_bridge_texture_slot(
       SseDeserializer deserializer);
 
   @protected
@@ -13464,6 +13471,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_texture_names(
       BridgeTextureNames self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_texture_slot(
+      BridgeTextureSlot self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_tier_budget(

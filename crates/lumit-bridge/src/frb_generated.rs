@@ -27953,6 +27953,8 @@ fn wire__crate__api__layer__layer_reference_choose_texture_impl(
             let api_material = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeEffectInstance>,
             >>::sse_decode(&mut deserializer);
+            let api_slot =
+                <crate::api::model_texture::BridgeTextureSlot>::sse_decode(&mut deserializer);
             let api_path = <String>::sse_decode(&mut deserializer);
             let api_names =
                 <crate::api::model_texture::BridgeTextureNames>::sse_decode(&mut deserializer);
@@ -27978,6 +27980,7 @@ fn wire__crate__api__layer__layer_reference_choose_texture_impl(
                     let output_ok = crate::api::layer::LayerReference::choose_texture(
                         &api_that,
                         &*api_material_guard,
+                        api_slot,
                         api_path,
                         api_names,
                     )?;
@@ -29421,6 +29424,8 @@ fn wire__crate__api__layer__layer_reference_edit_texture_impl(
             let api_material = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeEffectInstance>,
             >>::sse_decode(&mut deserializer);
+            let api_slot =
+                <crate::api::model_texture::BridgeTextureSlot>::sse_decode(&mut deserializer);
             let api_names =
                 <crate::api::model_texture::BridgeTextureNames>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -29445,6 +29450,7 @@ fn wire__crate__api__layer__layer_reference_edit_texture_impl(
                     let output_ok = crate::api::layer::LayerReference::edit_texture(
                         &api_that,
                         &*api_material_guard,
+                        api_slot,
                         api_names,
                     )?;
                     Ok(output_ok)
@@ -62265,6 +62271,18 @@ impl SseDecode for crate::api::model_texture::BridgeTextureNames {
     }
 }
 
+impl SseDecode for crate::api::model_texture::BridgeTextureSlot {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::model_texture::BridgeTextureSlot::BaseColour,
+            1 => crate::api::model_texture::BridgeTextureSlot::Emission,
+            _ => unreachable!("Invalid variant for BridgeTextureSlot: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::cache::BridgeTierBudget {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -86588,6 +86606,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::model_texture::BridgeTextureN
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::model_texture::BridgeTextureSlot {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::BaseColour => 0.into_dart(),
+            Self::Emission => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::model_texture::BridgeTextureSlot
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::model_texture::BridgeTextureSlot>
+    for crate::api::model_texture::BridgeTextureSlot
+{
+    fn into_into_dart(self) -> crate::api::model_texture::BridgeTextureSlot {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::cache::BridgeTierBudget {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -97593,6 +97632,22 @@ impl SseEncode for crate::api::model_texture::BridgeTextureNames {
         <String>::sse_encode(self.comp, serializer);
         <String>::sse_encode(self.picture, serializer);
         <String>::sse_encode(self.lines, serializer);
+    }
+}
+
+impl SseEncode for crate::api::model_texture::BridgeTextureSlot {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::model_texture::BridgeTextureSlot::BaseColour => 0,
+                crate::api::model_texture::BridgeTextureSlot::Emission => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

@@ -53,6 +53,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/model_texture.dart'
+    show BridgeTextureSlot;
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -3484,6 +3486,15 @@ class _EffectSection extends StatelessWidget {
           .kind ==
       BridgeLayerKind.model;
 
+  VoidCallback? _onSlot(String row, ValueChanged<BridgeTextureSlot>? run) {
+    final slot = switch (row) {
+      'base_colour_layer' => BridgeTextureSlot.baseColour,
+      'emission_layer' => BridgeTextureSlot.emission,
+      _ => null,
+    };
+    return slot == null || run == null ? null : () => run(slot);
+  }
+
   void _resetMaterialRow(String param) {
     for (final instance in _instances()) {
       if (instance.id() != info.id) continue;
@@ -3749,10 +3760,10 @@ class _EffectSection extends StatelessWidget {
           ...(systemList == null
               ? _paramRows(named, base, id, values,
                   onEditTexture: material && _onModelLayer(context)
-                      ? () => _commands.editTexture(context)
+                      ? (slot) => _commands.editTexture(context, slot)
                       : null,
                   onChooseTexture: material && _onModelLayer(context)
-                      ? () => _commands.chooseTexture(context)
+                      ? (slot) => _commands.chooseTexture(context, slot)
                       : null)
               : _systemRows(named, base, id, values)),
       ],
@@ -3889,8 +3900,8 @@ class _EffectSection extends StatelessWidget {
   ///   (with the position dropper for the declared %-of-frame pairs).
   List<Widget> _paramRows(ShareRows? named, String base, UuidValue id,
       Map<String, BridgeEffectValue> values,
-      {Set<String> hide = const {}, VoidCallback? onEditTexture,
-      VoidCallback? onChooseTexture}) {
+      {Set<String> hide = const {}, ValueChanged<BridgeTextureSlot>? onEditTexture,
+      ValueChanged<BridgeTextureSlot>? onChooseTexture}) {
     Widget marked(String param, String? other, Widget row) => named == null
         ? row
         : named.row('$base/$param', row,
@@ -4041,10 +4052,8 @@ class _EffectSection extends StatelessWidget {
         onAction: onAction,
         driven: driven['$id/${param.id}'],
         onReset: material ? () => _resetMaterialRow(param.id) : null,
-        onEditTexture:
-            param.id == 'base_colour_layer' ? onEditTexture : null,
-        onChooseTexture:
-            param.id == 'base_colour_layer' ? onChooseTexture : null,
+        onEditTexture: _onSlot(param.id, onEditTexture),
+        onChooseTexture: _onSlot(param.id, onChooseTexture),
         rowPath: base.isEmpty ? _rowPathBase(id) == null ? null : '${_rowPathBase(id)}/${param.id}' : '$base/${param.id}',
       ));
     }

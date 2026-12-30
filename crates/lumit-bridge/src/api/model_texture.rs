@@ -36,23 +36,42 @@ pub struct BridgeTextureNames {
     pub lines: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[frb(non_opaque)]
+pub enum BridgeTextureSlot {
+    BaseColour,
+    Emission,
+}
+
+impl BridgeTextureSlot {
+    #[frb(ignore)]
+    fn rows(self) -> (&'static str, &'static str) {
+        match self {
+            Self::BaseColour => ("base_colour_layer", "base_colour"),
+            Self::Emission => ("emission_layer", "emission_colour"),
+        }
+    }
+}
+
 impl LayerReference {
     pub fn edit_texture(
         &self,
         material: &BridgeEffectInstance,
+        slot: BridgeTextureSlot,
         names: BridgeTextureNames,
     ) -> Result<CompositionReference, BridgeError> {
         let _making = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
         let id = material.id();
-        if let Some(comp) = self.texture_comp(id)? {
+        if let Some(comp) = self.texture_comp(id, slot)? {
             return Ok(CompositionReference::new(self.project_id(), comp));
         }
-        self.make_texture(id, names, None)
+        self.make_texture((id, slot), names, None)
     }
 
     pub fn choose_texture(
         &self,
         material: &BridgeEffectInstance,
+        slot: BridgeTextureSlot,
         path: String,
         names: BridgeTextureNames,
     ) -> Result<(), BridgeError> {
@@ -61,9 +80,9 @@ impl LayerReference {
         let size = size_of(Path::new(&path)).ok_or(BridgeError::MediaPathUnresolved)?;
         let project_dir = self.project_dir()?;
         let chosen = (file_at(project_dir.as_deref(), Path::new(&path))?, size);
-        match self.texture_comp(id)? {
+        match self.texture_comp(id, slot)? {
             Some(comp) => self.cover_texture(comp, chosen, names.folder),
-            None => self.make_texture(id, names, Some(chosen)).map(|_| ()),
+            None => (self.make_texture((id, slot), names, Some(chosen))).map(|_| ()),
         }
     }
 
@@ -102,7 +121,7 @@ impl LayerReference {
     #[frb(ignore)]
     fn make_texture(
         &self,
-        id: Uuid,
+        (id, slot): (Uuid, BridgeTextureSlot),
         names: BridgeTextureNames,
         chosen: Option<Picture>,
     ) -> Result<CompositionReference, BridgeError> {
@@ -117,8 +136,13 @@ impl LayerReference {
             .ok_or(BridgeError::InvalidEffect)?;
         let rows = self.material_rows(&doc, id)?;
         let shown = !matches!(rows.param("textures"), Some(EffectValue::Bool(false)));
-        let picture = picture_of(&scene, index).filter(|_| shown);
-        let own = picture.as_deref().map(|p| (p.width, p.height));
+        let base = picture_of(&scene, index).filter(|_| shown);
+        let sized = |p: &Image| (p.width, p.height);
+        let picture = match slot {
+            BridgeTextureSlot::BaseColour => base.clone(),
+            BridgeTextureSlot::Emission => glow_of(&scene, index).map(Cow::Borrowed),
+        };
+        let own = picture.as_deref().or(base.as_deref()).map(sized);
         let (width, height) = comp_size(chosen.as_ref().map(|c| c.1).or(own));
         let lines = lumit_scene::uv_lines::uv_lines(&scene, index, width, height)
             .ok_or(BridgeError::NoTextureCoordinates)?;
@@ -136,7 +160,8 @@ impl LayerReference {
             Ok((file, (image.width, image.height)))
         };
         let tinted = picture.is_some();
-        let solid = (scene.materials.get(index)).is_some_and(|m| m.alpha_mode == AlphaMode::Opaque);
+        let solid = slot == BridgeTextureSlot::BaseColour
+            && (scene.materials.get(index)).is_some_and(|m| m.alpha_mode == AlphaMode::Opaque);
         let picture = match chosen {
             Some((mut file, size)) => {
                 if solid {
@@ -157,7 +182,7 @@ impl LayerReference {
             folder: names.folder,
             beside: *item,
         };
-        self.place_texture(id, made)
+        self.place_texture((id, slot), made)
     }
 
     #[frb(ignore)]
@@ -172,11 +197,13 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn texture_comp(&self, material: Uuid) -> Result<Option<Uuid>, BridgeError> {
+    fn texture_comp(
+        &self,
+        material: Uuid,
+        slot: BridgeTextureSlot,
+    ) -> Result<Option<Uuid>, BridgeError> {
         let (doc, comp) = (self.document()?, self.composition()?);
-        let named = self
-            .material_rows(&doc, material)?
-            .layer_ref("base_colour_layer");
+        let named = self.material_rows(&doc, material)?.layer_ref(slot.rows().0);
         let source = comp.layers.iter().find(|l| Some(l.id) == named);
         match source.map(|l| &l.kind) {
             Some(LayerKind::Precomp { comp }) => Ok(doc.comp(*comp).map(|c| c.id)),
@@ -216,12 +243,17 @@ impl LayerReference {
     #[frb(ignore)]
     fn place_texture(
         &self,
-        material: Uuid,
+        (material, slot): (Uuid, BridgeTextureSlot),
         made: Made,
     ) -> Result<CompositionReference, BridgeError> {
         let (doc, outer) = (self.document()?, self.composition()?);
         let rows = self.material_rows(&doc, material)?;
-        let plain = match rows.param("base_colour") {
+        let (row, tint) = slot.rows();
+        let glows = slot == BridgeTextureSlot::Emission;
+        let dark = glows
+            && matches!(rows.param("emission_strength"), Some(EffectValue::Float(p))
+                if !p.is_animated() && p.value_at(0.0) <= 0.0);
+        let plain = match rows.param(tint) {
             Some(EffectValue::Colour(c))
                 if !made.tinted && !c.iter().any(Property::is_animated) =>
             {
@@ -229,7 +261,12 @@ impl LayerReference {
             }
             _ => None,
         };
-        let (inner, mut ops) = texture_ops(&doc, &outer, made, plain.unwrap_or([1.0; 3]))?;
+        let bottom = match (dark, glows) {
+            (true, _) => [0.0; 3],
+            (_, true) => plain.unwrap_or([0.0; 3]),
+            _ => plain.unwrap_or([1.0; 3]),
+        };
+        let (inner, mut ops) = texture_ops(&doc, &outer, made, bottom)?;
         let mut hidden = precomp_layer(&doc, &outer, &inner);
         hidden.switches.visible = false;
         let source = hidden.id;
@@ -238,10 +275,13 @@ impl LayerReference {
                 (list.iter_mut().find(|r| r.id == material)).ok_or(BridgeError::InvalidEffect)?;
             for p in &mut rows.params {
                 match (p.id.as_str(), &mut p.value) {
-                    ("base_colour_layer", value) => *value = EffectValue::Layer(Some(source)),
-                    ("camera", value) => *value = EffectValue::Layer(None),
-                    ("base_colour", EffectValue::Colour(c)) if plain.is_some() => {
+                    (id, value) if id == row => *value = EffectValue::Layer(Some(source)),
+                    ("camera", value) if !glows => *value = EffectValue::Layer(None),
+                    (id, EffectValue::Colour(c)) if id == tint && plain.is_some() => {
                         *c = [1.0; 4].map(Property::fixed);
+                    }
+                    ("emission_strength", EffectValue::Float(p)) if dark => {
+                        *p = Property::fixed(1.0);
                     }
                     _ => {}
                 }
@@ -398,6 +438,12 @@ fn picture_of(scene: &ModelScene, material: usize) -> Option<Cow<'_, Image>> {
         }
     }
     Some(image)
+}
+
+fn glow_of(scene: &ModelScene, material: usize) -> Option<&Image> {
+    let used = scene.materials.get(material)?.emissive_texture?;
+    let image = scene.textures.get(used.texture)?.image.as_ref()?;
+    (image.width > 0 && image.height > 0).then_some(image)
 }
 
 fn enlarged(width: u32, height: u32) -> u32 {

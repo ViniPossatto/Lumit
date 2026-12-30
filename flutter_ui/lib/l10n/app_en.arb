@@ -33300,6 +33300,28 @@
   "@chooseTexture": {
     "description": "A 3D model material's menu, and the tooltip of the small button beside Edit in Effect controls: picks a picture file to put on the material."
   },
+  "editGlowName": "{material} glow",
+  "@editGlowName": {
+    "description": "Name of the composition Edit makes for the parts of a 3D model's material that glow.",
+    "placeholders": {
+      "material": {
+        "type": "String"
+      }
+    }
+  },
+  "editGlowPicture": "{material} glow picture",
+  "@editGlowPicture": {
+    "description": "Name of the footage item holding the model file's own glow picture for a material, made by Edit beside Emission layer. Also the name of the file on disk.",
+    "placeholders": {
+      "material": {
+        "type": "String"
+      }
+    }
+  },
+  "editGlowNotComp": "The Emission layer isn't a composition.",
+  "@editGlowNotComp": {
+    "description": "Status-line notice when Edit is pressed beside a 3D model material's Emission layer that is a clip or another layer with no composition to open."
+  },
   "editTextureFolder": "{model} textures",
   "@editTextureFolder": {
     "description": "Name of the Project panel folder that holds what Edit texture makes for one 3D model.",

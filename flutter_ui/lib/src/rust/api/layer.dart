@@ -3487,10 +3487,11 @@ class LayerReference {
 
   Future<void> chooseTexture(
           {required BridgeEffectInstance material,
+          required BridgeTextureSlot slot,
           required String path,
           required BridgeTextureNames names}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceChooseTexture(
-          that: this, material: material, path: path, names: names);
+          that: this, material: material, slot: slot, path: path, names: names);
 
   /// Let rows of this copy follow the template again. An empty list is
   /// every row, which is the card's **Reset**.
@@ -3879,9 +3880,10 @@ class LayerReference {
 
   Future<CompositionReference> editTexture(
           {required BridgeEffectInstance material,
+          required BridgeTextureSlot slot,
           required BridgeTextureNames names}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceEditTexture(
-          that: this, material: material, names: names);
+          that: this, material: material, slot: slot, names: names);
 
   void enableWordTiming({required UuidValue clip}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceEnableWordTiming(that: this, clip: clip);

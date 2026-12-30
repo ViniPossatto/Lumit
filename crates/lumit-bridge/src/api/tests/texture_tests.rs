@@ -52,6 +52,7 @@ impl Modelled {
         let materials = self.model.get_materials().expect("materials");
         self.model.edit_texture(
             &materials[material],
+            crate::api::model_texture::BridgeTextureSlot::BaseColour,
             crate::api::model_texture::BridgeTextureNames {
                 folder: "Wall textures".into(),
                 comp: format!("{material} texture"),
@@ -234,7 +235,9 @@ fn a_chosen_picture_goes_on_its_material_and_covers_the_last_one() {
         };
         let path = dir.path().join(format!("skin_{n:04}.png"));
         let materials = m.model.get_materials().expect("materials");
-        (m.model).choose_texture(&materials[1], path.to_string_lossy().into_owned(), names)
+        let slot = crate::api::model_texture::BridgeTextureSlot::BaseColour;
+        let path = path.to_string_lossy().into_owned();
+        (m.model).choose_texture(&materials[1], slot, path, names)
     };
     let before = m.doc();
     if !cfg!(feature = "media") {
@@ -264,5 +267,59 @@ fn a_chosen_picture_goes_on_its_material_and_covers_the_last_one() {
     m.project.undo().expect("undone");
     assert_eq!(m.doc().items.len(), before.items.len());
     assert!(choose(9).is_err(), "a file that isn't there");
+    assert_eq!(m.doc().items.len(), before.items.len());
+}
+
+#[test]
+fn a_glow_starts_black_and_shows_what_is_painted_on_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let m = Modelled::of(Some(&dir.path().join("poster.lum")), &wall(dir.path()));
+    m.set(
+        1,
+        "emission_strength",
+        EffectValue::Float(lumit_core::anim::Property::fixed(0.0)),
+    );
+    let before = m.doc();
+    let was = m.frame(&before, &dir.path().join("before.png"));
+    let materials = m.model.get_materials().expect("materials");
+    let names = crate::api::model_texture::BridgeTextureNames {
+        folder: "Wall textures".into(),
+        comp: "bare glow".into(),
+        picture: "bare glow picture".into(),
+        lines: "bare lines".into(),
+    };
+    let slot = crate::api::model_texture::BridgeTextureSlot::Emission;
+    let glow = m
+        .model
+        .edit_texture(&materials[1], slot, names)
+        .expect("a glow");
+    let doc = m.doc();
+    let bottom = doc
+        .comp(glow.id())
+        .expect("the glow")
+        .layers
+        .last()
+        .cloned();
+    let LayerKind::Solid { def } = bottom.expect("a layer").kind else {
+        panic!("nothing glows in the file");
+    };
+    let Some(ProjectItem::Solid(solid)) = doc.item(def) else {
+        panic!("no solid");
+    };
+    assert_eq!(solid.colour.0, [0.0, 0.0, 0.0, 1.0]);
+    let rows = &m.model.get_materials().expect("materials")[1];
+    let strength = match rows.get_effects().param("emission_strength") {
+        Some(EffectValue::Float(p)) => p.value_at(0.0),
+        _ => 0.0,
+    };
+    assert!(strength > 0.0, "what is painted shows");
+    if let Some(was) = was {
+        let now = m
+            .frame(&doc, &dir.path().join("after.png"))
+            .expect("a frame");
+        let off = was.iter().zip(&now).filter(|(a, b)| a.abs_diff(**b) > 6);
+        assert!(off.count() < was.len() / 200, "nothing glows yet");
+    }
+    m.project.undo().expect("undone");
     assert_eq!(m.doc().items.len(), before.items.len());
 }

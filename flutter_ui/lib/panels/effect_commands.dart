@@ -17,7 +17,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/src/rust/api/template.dart' show BridgeRowKind;
 import 'package:lumit_flutter/src/rust/api/model_texture.dart'
-    show BridgeTextureNames;
+    show BridgeTextureNames, BridgeTextureSlot;
 import 'package:lumit_flutter/src/rust/api/model.dart'
     show listMaterialPresets, materialPreset;
 import 'package:provider/provider.dart';
@@ -323,60 +323,74 @@ class EffectCommands {
     onStackChanged();
   }
 
-  Future<void> chooseTexture(BuildContext context) async {
-    if (_textureMaterial(context) == null) return;
+  Future<void> chooseTexture(BuildContext context,
+      [BridgeTextureSlot slot = BridgeTextureSlot.baseColour]) async {
+    if (_textureMaterial(context, slot) == null) return;
     final path = await pickPicture();
     if (path == null || !context.mounted) return;
     final app = Provider.of<LumitState>(context, listen: false);
-    final material = _textureMaterial(context);
+    final material = _textureMaterial(context, slot);
     if (material == null) return;
     try {
       await layer.chooseTexture(
-          material: material, path: path, names: _textureNames(context));
+          material: material,
+          slot: slot,
+          path: path,
+          names: _textureNames(context, slot));
       onStackChanged();
     } catch (_) {
       app.postNotice(l10n.editTextureFailed, error: true);
     }
   }
 
-  BridgeEffectInstance? _textureMaterial(BuildContext context) {
+  BridgeEffectInstance? _textureMaterial(
+      BuildContext context, BridgeTextureSlot slot) {
     final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final material =
         instances().where((e) => e.id() == info.id).firstOrNull;
     if (material == null) return null;
-    if (material.getValue(id: 'base_colour_layer')
+    final glow = slot == BridgeTextureSlot.emission;
+    if (material.getValue(id: glow ? 'emission_layer' : 'base_colour_layer')
         case BridgeEffectValue_Layer(:final field0?)) {
       final kind = ui.model.byId(field0)?.info.kind;
       if (kind != null && kind != BridgeLayerKind.precomp) {
-        app.postNotice(l10n.editTextureNotComp);
+        app.postNotice(
+            glow ? l10n.editGlowNotComp : l10n.editTextureNotComp);
         return null;
       }
     }
     return material;
   }
 
-  BridgeTextureNames _textureNames(BuildContext context) {
+  BridgeTextureNames _textureNames(
+      BuildContext context, BridgeTextureSlot slot) {
+    final glow = slot == BridgeTextureSlot.emission;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final name = info.customName ?? effectLabelOf(info.name);
     final model = (ui.model.byId(layer.internallayerId)?.info.name ?? name)
         .replaceFirst(RegExp(r'\.[A-Za-z0-9]{1,5}$'), '');
     return BridgeTextureNames(
       folder: l10n.editTextureFolder(model),
-      comp: l10n.editTextureName(name),
-      picture: l10n.editTexturePicture(name),
+      comp: glow ? l10n.editGlowName(name) : l10n.editTextureName(name),
+      picture: glow
+          ? l10n.editGlowPicture(name)
+          : l10n.editTexturePicture(name),
       lines: l10n.editTextureLines(name),
     );
   }
 
-  Future<void> editTexture(BuildContext context) async {
+  Future<void> editTexture(BuildContext context,
+      [BridgeTextureSlot slot = BridgeTextureSlot.baseColour]) async {
     final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final material = _textureMaterial(context);
+    final material = _textureMaterial(context, slot);
     if (material == null) return;
     try {
       final made = await layer.editTexture(
-          material: material, names: _textureNames(context));
+          material: material,
+          slot: slot,
+          names: _textureNames(context, slot));
       onStackChanged();
       ui.setSelectedComp(made);
     } catch (_) {

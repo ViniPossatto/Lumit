@@ -3305,6 +3305,7 @@ abstract class BridgeLibApi extends BaseApi {
   Future<void> crateApiLayerLayerReferenceChooseTexture(
       {required LayerReference that,
       required BridgeEffectInstance material,
+      required BridgeTextureSlot slot,
       required String path,
       required BridgeTextureNames names});
 
@@ -3486,6 +3487,7 @@ abstract class BridgeLibApi extends BaseApi {
   Future<CompositionReference> crateApiLayerLayerReferenceEditTexture(
       {required LayerReference that,
       required BridgeEffectInstance material,
+      required BridgeTextureSlot slot,
       required BridgeTextureNames names});
 
   void crateApiLayerLayerReferenceEnableWordTiming(
@@ -28049,6 +28051,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   Future<void> crateApiLayerLayerReferenceChooseTexture(
       {required LayerReference that,
       required BridgeEffectInstance material,
+      required BridgeTextureSlot slot,
       required String path,
       required BridgeTextureNames names}) {
     return handler.executeNormal(NormalTask(
@@ -28057,6 +28060,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_box_autoadd_layer_reference(that, serializer);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
             material, serializer);
+        sse_encode_bridge_texture_slot(slot, serializer);
         sse_encode_String(path, serializer);
         sse_encode_box_autoadd_bridge_texture_names(names, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
@@ -28068,7 +28072,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceChooseTextureConstMeta,
-      argValues: [that, material, path, names],
+      argValues: [that, material, slot, path, names],
       apiImpl: this,
     ));
   }
@@ -28076,7 +28080,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiLayerLayerReferenceChooseTextureConstMeta =>
       const TaskConstMeta(
         debugName: "layer_reference_choose_texture",
-        argNames: ["that", "material", "path", "names"],
+        argNames: ["that", "material", "slot", "path", "names"],
       );
 
   @override
@@ -29296,6 +29300,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   Future<CompositionReference> crateApiLayerLayerReferenceEditTexture(
       {required LayerReference that,
       required BridgeEffectInstance material,
+      required BridgeTextureSlot slot,
       required BridgeTextureNames names}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
@@ -29303,6 +29308,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_box_autoadd_layer_reference(that, serializer);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
             material, serializer);
+        sse_encode_bridge_texture_slot(slot, serializer);
         sse_encode_box_autoadd_bridge_texture_names(names, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 784, port: port_);
@@ -29313,7 +29319,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceEditTextureConstMeta,
-      argValues: [that, material, names],
+      argValues: [that, material, slot, names],
       apiImpl: this,
     ));
   }
@@ -29321,7 +29327,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiLayerLayerReferenceEditTextureConstMeta =>
       const TaskConstMeta(
         debugName: "layer_reference_edit_texture",
-        argNames: ["that", "material", "names"],
+        argNames: ["that", "material", "slot", "names"],
       );
 
   @override
@@ -56768,6 +56774,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeTextureSlot dco_decode_bridge_texture_slot(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeTextureSlot.values[raw as int];
+  }
+
+  @protected
   BridgeTierBudget dco_decode_bridge_tier_budget(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -72333,6 +72345,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         comp: var_comp,
         picture: var_picture,
         lines: var_lines);
+  }
+
+  @protected
+  BridgeTextureSlot sse_decode_bridge_texture_slot(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeTextureSlot.values[inner];
   }
 
   @protected
@@ -87957,6 +87977,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_String(self.comp, serializer);
     sse_encode_String(self.picture, serializer);
     sse_encode_String(self.lines, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_texture_slot(
+      BridgeTextureSlot self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
